@@ -1914,11 +1914,30 @@ summary {
 }
 .sortBtn {
   margin-left: auto;
-  font-size: 0.76rem;
+  align-self: center;
+  font-size: 0.75rem;
   color: var(--muted);
-  padding: 4px 8px;
-  border-radius: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
   border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.details dl dd {
+  text-align: right;
+}
+.voiceStatus {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.75rem;
+  color: #08765d;
+  background: #eef8f4;
+  border: 1px solid #c6e9dc;
+  border-radius: 8px;
+  padding: 7px 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .riskBox {
   display: flex;

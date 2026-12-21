@@ -425,7 +425,7 @@ export class Store {
     return s;
   }
 
-  async list(tenant: string) {
+  async list(tenant: string, tmsClient?: TmsClient | null) {
     const rows = await this.q(
       "SELECT * FROM cases WHERE tenant=? AND awb NOT LIKE 'LAB%' ORDER BY updated DESC LIMIT 120",
       tenant,
@@ -436,8 +436,13 @@ export class Store {
       if (s.kind) continue;
       try {
         if (remind(s, Date.now())) await this.save(tenant, s, row.revision);
-        else if (s.status === 'Verifying' && s.source !== 'tms')
-          s = await this.reconcile(tenant, s, row.revision);
+        else if (s.status === 'Verifying') {
+          if (s.source === 'tms' && tmsClient) {
+            s = await this.reconcileTms(tenant, s, row.revision, tmsClient, false);
+          } else if (s.source !== 'tms') {
+            s = await this.reconcile(tenant, s, row.revision);
+          }
+        }
       } catch (e) {
         if (e instanceof Problem && (e.code === 409 || e.code === 429))
           s = decode(await this.row(s.id, tenant));
@@ -446,5 +451,49 @@ export class Store {
       results.push(s);
     }
     return results;
+  }
+
+  async summaryMetrics() {
+    const workspaces = await this.q('SELECT COUNT(*) AS n FROM workspaces').first<{ n: number }>();
+    const tmsWorkspaces = await this.q(
+      "SELECT COUNT(*) AS n FROM workspaces WHERE tms_key IS NOT NULL AND mode != 'demo'",
+    ).first<{ n: number }>();
+    const optOuts = await this.q('SELECT COUNT(*) AS n FROM opt_outs').first<{ n: number }>();
+    const voiceCalls = await this.q('SELECT COUNT(*) AS n FROM voice_calls').first<{ n: number }>();
+    const regressions = await this.q('SELECT COUNT(*) AS n FROM regressions').first<{ n: number }>();
+    const cases = await this.q(
+      "SELECT payload FROM cases WHERE awb NOT LIKE 'LAB%' ORDER BY updated DESC LIMIT 500",
+    ).all<{ payload: string }>();
+    let total = 0;
+    let active = 0;
+    let resolved = 0;
+    let rescued = 0;
+    let review = 0;
+    let returns = 0;
+    for (const row of cases.results) {
+      const s = JSON.parse(row.payload) as Shipment;
+      if (s.kind) continue;
+      total++;
+      if (!['Updated', 'Returned', 'Stopped', 'Closed'].includes(s.status)) active++;
+      if (s.status === 'Review') review++;
+      if (s.verified) {
+        resolved++;
+        if (s.verified.kind === 'Return') returns++;
+        else if (s.delivered || s.source === 'tms') rescued++;
+      }
+    }
+    return {
+      workspaces: Number(workspaces?.n ?? 0),
+      tms_workspaces: Number(tmsWorkspaces?.n ?? 0),
+      total_cases: total,
+      active_cases: active,
+      review_cases: review,
+      resolved_cases: resolved,
+      rescued_cases: rescued,
+      rto_cases: returns,
+      cross_shipment_opt_outs: Number(optOuts?.n ?? 0),
+      voice_escalations: Number(voiceCalls?.n ?? 0),
+      regression_tests: Number(regressions?.n ?? 0),
+    };
   }
 }

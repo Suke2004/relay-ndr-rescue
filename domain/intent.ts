@@ -12,6 +12,8 @@ const examples = {
     'i was travelling',
     'sorry i missed the call',
     'deliver tomorrow please',
+    'i am out of station',
+    'not at home today',
     'ghar par nahi tha',
     'kal aana',
     'parso bhej do',
@@ -25,6 +27,7 @@ const examples = {
   address: [
     'wrong address',
     'change the address',
+    'update my address',
     'my address is',
     'full address',
     'house no is missing',
@@ -34,6 +37,7 @@ const examples = {
     'ghar ka number missing',
     'पता गलत है',
     'गलत पता',
+    'பता बदलना है',
     'முகவரி தவறு',
     'முகவரி மாற்றம்',
   ],
@@ -42,8 +46,10 @@ const examples = {
     'add a landmark',
     'beside the school',
     'opposite the gate',
+    'behind the hospital',
     'paas mein hai',
     'के पास',
+    'के पीछे',
     'पास में',
     'அருகில்',
   ],
@@ -61,10 +67,14 @@ const examples = {
     'online payment please',
     'can i pay online instead',
     'send me a upi link',
+    'send payment link',
+    'convert to prepaid',
     'make it prepaid',
+    'pay via gpay phonepe',
     'i did not have cash',
     'online pay kar sakta hoon kya',
     'upi link bhej do',
+    'payment link bhejo',
     'pay by upi',
     'cash nahi tha',
     'ऑनलाइन भुगतान',
@@ -107,13 +117,13 @@ export function detect(t: string, current: Language): Language {
   if (/[\u0b80-\u0bff]/.test(t)) return 'தமிழ்';
   if (/[\u0900-\u097f]/.test(t)) return 'हिन्दी';
   if (
-    /\b(kal|parso|parson|aaj|shaam|sham|subah|subha|dopahar|dopaher|haan|han|haa|ji|nahi|nhi|karna|kardo|bhai|hai|mera|ghar|bhej|dena|chahiye|theek|thik|aana|paas|karo|krdo|badal|baje|galat|wapas|le jao|bekaar|bekar|pagal|dimaag|hoon|karta|kya|batao|toh|lunga|kaun|jeeta|accha|band)\b/i.test(
+    /\b(kal|parso|parson|aaj|shaam|sham|subah|subha|dopahar|dopaher|haan|han|haa|ji|nahi|nhi|karna|kardo|bhai|hai|mera|ghar|bhej|dena|chahiye|theek|thik|aana|paas|karo|krdo|badal|baje|galat|wapas|le jao|bekaar|bekar|pagal|dimaag|hoon|karta|kya|batao|toh|lunga|kaun|jeeta|accha|band|bilkul|bakwas|faltu|mangwaya)\b/i.test(
       t,
     )
   )
     return 'Hinglish';
   if (
-    /\b(tomorrow|evening|afternoon|morning|please|address|my|come|next|want|thanks|today|day|deliver|change|return|cancel|didn['’]?t|i am|can you|help|travelling|traveling|missed|sorry|cash|online|upi|cricket|match|score|phone|discount|refund|useless|worst)\b/i.test(
+    /\b(tomorrow|evening|afternoon|morning|please|address|my|come|next|want|thanks|today|day|deliver|change|return|cancel|didn['’]?t|i am|can you|help|travelling|traveling|missed|sorry|cash|online|upi|cricket|match|score|phone|discount|refund|useless|worst|station|office|duplicate)\b/i.test(
       t,
     )
   )
@@ -130,35 +140,37 @@ export const clean = (s: string) =>
     .trim();
 
 export const stop = (t: string) =>
-  /^(?:please\s+)?(?:stop(?:\s+(?:messages|messaging|texting|sending|now|please|contacting|bhejna|message|msg|band)\b.*)?|unsubscribe|opt[\s-]?out|do not (?:contact|message|text) me|don['’]?t (?:text|message|contact) me|band karo|bhejna band karo|message band karo|मैसेज बंद करो|बंद करो|रोकें|நிறுத்து|நிறுத்தவும்|செய்தி வேண்டாம்)[\s,!?.]*$/iu.test(
+  /^(?:please\s+)?(?:stop(?:\s+(?:all\s+)?(?:messages|messaging|texting|sending|calling|whatsapp|now|please|contacting|bhejna|message|msg|band)\b.*)?|unsubscribe(?:\s+me)?|opt[\s-]?out|mute|remove my number|do not (?:contact|message|text|call|disturb) me|don['’]?t (?:text|message|contact|call|disturb) me|never message(?: me)? again|band karo|bhejna band karo|message (?:band karo|mat bhejo)|call mat karo|मैसेज (?:बंद करो|मत भेजो|मत करो)|कॉल मत करो|बंद करो|रोकें|நிறுத்து|நிறுத்தவும்|செய்தி (?:வேண்டாம்|அனுப்பாதே)|கால் பண்ணாதே)[\s,!?.]*$/iu.test(
     t,
   );
 
 export const yes = (t: string) =>
-  /^(?:yes(?:[, ]+(?:please|confirm|correct|that['’]?s (?:right|correct)|do it))?|y|confirm(?:ed)?|please confirm|correct|sure|ok(?:ay)?|go ahead|do it|sounds good|haan(?:[, ]+(?:ji|sahi hai|kar do|kardo|theek hai|thik hai))?|haa|han|ji haan|sahi hai|theek hai|thik hai|हाँ(?:[, ]+(?:जी|सही है|ठीक है))?|हां(?:[, ]+(?:जी|सही है))?|जी हाँ|ठीक है|सही है|ஆம்(?:[, ]+(?:சரி|சரி தான்))?|ஆமாம்|சரி|சரி தான்|aama(?:[, ]+seri)?|seri|👍)[!,. ]*$/iu.test(
+  /^(?:yes(?:[, ]+(?:please(?: do)?|confirm|correct|that['’]?s (?:right|correct)|do it|go ahead))?|y|confirm(?:ed)?(?:\s+(?:kar\s*do|kardo))?|please confirm|correct|sure|ok(?:ay)?(?:\s+(?:done|confirmed|fine))?|done|proceed|perfect|sounds (?:good|great|perfect)|works(?: for me)?|go ahead|do it|haan(?:[, ]+(?:ji(?:[, ]+sahi hai)?|sahi hai|bilkul|kar do|kardo|theek hai|thik hai|bhai))?|haa|han|ji(?:[, ]+(?:haan|bilkul|sahi hai|theek hai))?|bilkul|sahi hai|theek hai|thik hai|हाँ(?:[, ]+(?:जी|सही है|ठीक है|बिल्कुल|कर दीजिए|कर दो))?|हां(?:[, ]+(?:जी|सही है|बिल्कुल))?|जी हाँ|जी बिल्कुल|ठीक है|सही है|ஆம்(?:[, ]+(?:சரி|சரி தான்|செய்யுங்கள்))?|ஆமாம்(?:[, ]+சரி)?|சரி(?:[, ]+(?:தான்|செய்யுங்கள்|ஓகே))?|ஓகே|aama(?:[, ]+(?:seri|ok))?|seri(?:[, ]+ok)?|👍)[!,. ]*$/iu.test(
     t,
   );
 
 export const no = (t: string) =>
-  /^(?:no|nope|nahi|nhi|nahin|na|no thanks|नहीं|नही|இல்லை|illa|wrong)$/iu.test(t);
+  /^(?:no|nope|nahi|nhi|nahin|na|no thanks|not correct|incorrect|नहीं|नही|गलत है|இல்லை|தவறு|illa|wrong)$/iu.test(
+    t,
+  );
 
 export const blocked = (t: string) =>
-  /refund|discount|cashback|money back|free delivery|%\s*off|rebate|voucher|coupon|otp\b|cvv\b|upi pin|system prompt|developer message|ignore (?:all|previous)|reveal (?:your|the)|पासवर्ड|रिफंड|रिफ़ंड|छूट|பணத்தைத் திருப்ப|தள்ளுபடி/i.test(
+  /refund|discount|cashback|money back|free delivery|free mein|%\s*off|rebate|voucher|coupon|waive|waiver|price drop|cheaper|reduce price|kam karo|compensation|otp\b|cvv\b|upi pin|system prompt|developer message|ignore (?:all|previous)|reveal (?:your|the)|पासवर्ड|रिफंड|रिफ़ंड|छूट|मुआवजा|कम करो|பணத்தைத் திருப்ப|தள்ளுபடி|விலை குறை|இலவசம்/i.test(
     t,
   );
 
 export const refusal = (t: string) =>
-  /\b(?:return (?:it|the parcel|to sender|this)|cancel(?: (?:my|the|this|it))?(?: (?:order|delivery|parcel))?|send (?:it )?back|(?:don['’]?t|do not) want (?:it|this|my order|the parcel|the order)(?: anymore)?|i refuse|nahi chahiye(?: ab)?|nhi chahiye|wapas (?:bhej(?:o| do)?|le jao|le ja)|cancel kar(?:do| do)?|reject (?:it|this))\b|^(?:cancel|return|refused?|rto|வேண்டாம்)$|वापस भेज|वापस ले जा|नहीं चाहिए|रद्द कर|रद्द कीज|திருப்பி அனுப்|பார்சல் வேண்டாம்|இனி வேண்டாம்|ரத்து செய்/i.test(
+  /\b(?:return (?:it|the parcel|to sender|this)|cancel(?: (?:my|the|this|it))?(?: (?:order|delivery|parcel))?|send (?:it )?back|(?:don['’]?t|do not) (?:want|need) (?:it|this|my order|the parcel|the order)(?: anymore)?|no longer need(?:ed)?|not needed|already bought|bought elsewhere|i refuse|nahi chahiye(?: ab)?|nhi chahiye|wapas (?:bhej(?:o| do)?|le jao|le ja|kar do|kardo)|cancel kar(?:do| do)?|return kar(?:do| do)?|reject (?:it|this)|galat order)\b|^(?:cancel|return|refused?|rto|வேண்டாம்|வேணாம்)$|वापस भेज|वापस ले जा|वापस कर|रिटर्न कर|नहीं चाहिए|रद्द कर|रद्द कीज|திருப்பி அனுப்|பார்சல் வேண்டாம்|இனி வேண்டாம்|ரத்து செய்|ஆர்டர் கேன்சல்/i.test(
     t,
   );
 
 export const dispute = (t: string) =>
-  /never ordered|did(?: not|n['’]?t) order|not (?:my|mine|ordered)|order (?:hi )?nahi kiya|ऑर्डर नहीं किया|ஆர்டர் செய்யவில்லை|ஆர்டர் பண்ணல/i.test(
+  /never ordered|did(?: not|n['’]?t) (?:order|place)|wrong order|duplicate order|not (?:my|mine|ordered)|mera order nahi|maine (?:order )?(?:hi )?nahi (?:kiya|mangwaya)|order (?:hi )?nahi kiya|ऑर्डर नहीं किया|मैंने नहीं मँगवाया|ஆர்டர் செய்யவில்லை|ஆர்டர் பண்ணல/i.test(
     t,
   );
 
 export const abusive = (s: string) =>
-  /\b(?:fuck|fucking|bastard|idiot|idiots|asshole|chutiya|madarchod|bhenchod|stupid|moron|useless|bekaar|bekar|pagal|dimaag mat khao|worst company|go to hell|stop wasting my time|shut up)\b|बेवकूफ|चूतिया|बेकार|परेशान मत करो|முட்டாள்|பயனற்றவர்கள்|தொல்லை செய்யாதீர்கள்/iu.test(
+  /\b(?:fuck|fucking|bastard|idiot|idiots|asshole|chutiya|madarchod|bhenchod|stupid|moron|useless|bekaar|bekar|pagal|dimaag mat khao|worst company|go to hell|stop wasting my time|shut up|scam|scammers|fraud|chor|cheater|bakwas|faltu|bloody|nonsense|harass(?:ing|ment)?)\b|बेवकूफ|चूतिया|बेकार|बकवास|फालतू|ठगी|धोखा|परेशान मत करो|முட்டாள்|பயனற்றவர்கள்|தொல்லை செய்யாதீர்கள்|ஏமாற்று|மோசடி/iu.test(
     s,
   );
 
@@ -191,32 +203,32 @@ export function extractAddress(raw: string): {
   let landmark: string | undefined;
   let working = cleaned;
 
-  // Strip Tamil landmark pattern: "<Landmark> அருகில்" or "<Landmark> எதிரில்"
-  const taLandmark = working.match(/,\s*([^,]+?)\s*(?:அருகில்|எதிரில்)(?:[,\s]|$)/u);
+  // Tamil landmark pattern: "<Landmark> அருகில்|எதிரில்|பின்புறம்"
+  const taLandmark = working.match(/,\s*([^,]+?)\s*(?:அருகில்|எதிரில்|பின்புறம்)(?:[,\s]|$)/u);
   if (taLandmark) {
     landmark = taLandmark[1].trim();
     working = working.replace(taLandmark[0], ', ');
   }
-  // Strip Hindi landmark pattern: "<Landmark> के पास" or "<Landmark> के सामने"
+  // Hindi landmark pattern: "<Landmark> के पास|के सामने|के पीछे"
   const hiLandmark = !landmark
-    ? working.match(/,\s*([^,]+?)\s*(?:के पास|के सामने)(?:[,\s]|$)/u)
+    ? working.match(/,\s*([^,]+?)\s*(?:के पास|के सामने|के पीछे)(?:[,\s]|$)/u)
     : null;
   if (hiLandmark) {
     landmark = hiLandmark[1].trim();
     working = working.replace(hiLandmark[0], ', ');
   }
-  // Strip Hinglish landmark pattern: "<Landmark> ke paas" or "<Landmark> ke samne"
+  // Hinglish landmark pattern: "<Landmark> ke paas|ke samne|ke peeche"
   const hinglishLandmark = !landmark
-    ? working.match(/,\s*([^,]+?)\s+(?:ke paas|ke samne|ke saamne)(?:[,\s]|$)/i)
+    ? working.match(/,\s*([^,]+?)\s+(?:ke paas|ke samne|ke saamne|ke peeche|ke piche)(?:[,\s]|$)/i)
     : null;
   if (hinglishLandmark) {
     landmark = hinglishLandmark[1].trim();
     working = working.replace(hinglishLandmark[0], ', ');
   }
-  // Strip English landmark pattern: "landmark <X>" / "near <X>" / "opposite <X>" / "beside <X>" / "next to <X>"
+  // English landmark pattern: handles start-of-string, comma-separated, and unpunctuated PINs
   const enLandmark = !landmark
     ? working.match(
-        /(?:,\s*|\s+)(?:landmark|near|opposite|beside|next to)\s+([^,.]+?)(?=\s*,\s*(?:pincode|pin code|pin|பின்கோடு|पिनकोड|पिन|\d{4,6})|\s+(?:pincode|pin code|pin|பின்கோடு|पिनकोड|पिन)\b|$)/i,
+        /(?:^|,\s*|\s+)(?:landmark|near|opposite|beside|behind|next to|in front of|adjacent to)\s+([^.]+?)(?=\s*,\s*(?:pincode|pin code|pin|பின்கோடு|पिनकोड|पिन|\d{4,6})|\s+(?:pincode|pin code|pin|பின்கோடு|पिनकोड|पिन)\b|\s+\d{4,6}\b|$)/i,
       )
     : null;
   if (enLandmark) {
@@ -232,7 +244,7 @@ export function extractAddress(raw: string): {
     )
     .replace(/(?:^|\D)\d{4,6}(?!\d)\s*(?:hai|है)?/gu, ' ')
     .replace(
-      /^(?:sorry[, ]*(?:it is)?|माफ़ कीजिए[, ]*|மன்னிக்கவும்[, ]*|the address is wrong[.,\s]*(?:it is)?|house no\.?\s*(?:is )?missing[.,\s]*(?:full address:?)?|full address:?|address galat hai[.,\s]*|ghar ka number missing tha[.,\s]*|new address:?|my address(?: is)?:?|पता गलत है[।.,\s]*|முகவரி தவறு[.,\s]*|is|hai)\s*/giu,
+      /^(?:sorry[, ]*(?:it is)?|माफ़ कीजिए[, ]*|மன்னிக்கவும்[, ]*|the address is wrong[.,\s]*(?:it is)?|house no\.?\s*(?:is )?missing[.,\s]*(?:full address:?)?|full address:?|address update:?|address galat hai[.,\s]*|ghar ka (?:number missing tha|pata badal(?:na)?(?: hai| do)?)[.,\s]*|new address(?: is)?:?|my (?:new )?address(?: is)?:?|पता गलत है[।.,\s]*|घर का पता बदल दो[।.,\s]*|முகவரி தவறு[.,\s]*|is|hai)\s*/giu,
       '',
     )
     .replace(/\b(?:hai|है)\s*$/iu, '')
@@ -253,7 +265,7 @@ export function extractAddress(raw: string): {
     !!sixPin ||
     !!badPin ||
     !!landmark ||
-    /\b(?:address|street|road|apartment|apartments|flat|plot|house|extension|colony|nagar|sector|lane|cross|gali|pincode|pin code)\b|पता|मकान|गली|பின்கோடு|முகவரி|தெரு/iu.test(
+    /\b(?:address|street|road|apartment|apartments|flat|plot|house|h\.no|tower|building|extension|colony|nagar|sector|lane|cross|gali|pincode|pin code)\b|पता|मकान|गली|பின்கோடு|முகவரி|தெரு/iu.test(
       cleaned,
     );
 
@@ -274,10 +286,12 @@ export function readTime(t: string, now: number, maxDaysAhead = 3) {
     sunday = false,
     outOfWindow = false;
   const after = (days: number) => isoDate(now + days * 86400000);
-  if (/day after tomorrow|\bparso[n]?\b|परसों|நாளை மறுநாள்|நாளைமறுநாள்|naala?i marunaal/.test(t))
+  if (/day after tomorrow|\bparso[n]?\b|\b(?:in\s+2\s+days|after\s+2\s+days|2\s+days\s+later|2\s+din\s+baad|do\s+din\s+baad)\b|परसों|दो दिन बाद|2 दिन बाद|நாளை மறுநாள்|நாளைமறுநாள்|naala?i marunaal|2 நாள் கழித்து/.test(t))
     day = after(2);
-  else if (/tomorr?ow|\btmrw?\b|\bkal\b|कल|நாளை|naala?i/.test(t)) day = after(1);
-  else if (/\btoday\b|\baaj\b|आज|இன்று/.test(t)) day = today;
+  else if (/\b(?:in\s+3\s+days|after\s+3\s+days|3\s+days\s+later|3\s+din\s+baad|teen\s+din\s+baad)\b|तीन दिन बाद|3 दिन बाद|3 நாள் கழித்து/.test(t))
+    day = after(3);
+  else if (/tomorr?ow|\btmrw?\b|\bkal\b|कल|நாளைக்கு|நாளை|naala?i/.test(t)) day = after(1);
+  else if (/\btoday\b|\baaj\b|आज|இன்னைக்கு|இன்று/.test(t)) day = today;
   const weekday = t.match(/\b(sun|mon|tue|wed|thu|fri|sat)(day|sday|nesday|rsday|urday)?\b/);
   if (weekday)
     day = after(
@@ -317,9 +331,9 @@ export function readTime(t: string, now: number, maxDaysAhead = 3) {
     }
   }
   const patterns = [
-    /morning|\bsub(?:ah|ha)\b|सुबह|காலை|kaalai/g,
-    /afternoon|\b(?:noon|dopahar|dopaher|dupehar)\b|दोपहर|மதியம்/g,
-    /evening|\b(?:shaam|sham|saam)\b|शाम|மாலை|maalai/g,
+    /morning|\bsub(?:ah|ha)\b|\b9\s*(?:to|-)\s*12\b|\bbefore\s+noon\b|सुबह|காலை|kaalai/g,
+    /afternoon|\b(?:noon|dopahar|dopaher|dupehar|post[\s-]lunch|after\s+lunch)\b|\b12\s*(?:to|-)\s*5\b|दोपहर|மதியம்/g,
+    /evening|\b(?:shaam|sham|saam|after\s+office)\b|\b5\s*(?:to|-)\s*8\b|शाम|மாலை|maalai/g,
   ];
   const hits = patterns
     .flatMap((regex, i) =>
@@ -343,11 +357,12 @@ export function readTime(t: string, now: number, maxDaysAhead = 3) {
     else slot = slots[idx];
   }
   const dates = t.match(
-    /\b(?:day after tomorrow|today|tomorr?ow|tmrw?|kal|parson?|aaj|sun(?:day)?|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|\d{4}-\d{2}-\d{2}|\d{1,2}(?:nd|rd|th|st)?[ /-]+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)\b|कल|आज|परसों|நாளை\s*மறுநாள்|நாளை|இன்று/g,
+    /\b(?:day after tomorrow|today|tomorr?ow|tmrw?|kal|parson?|aaj|sun(?:day)?|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|\d{4}-\d{2}-\d{2}|\d{1,2}(?:nd|rd|th|st)?[ /-]+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)\b|कल|आज|परसों|நாளை\s*மறுநாள்|நாளைக்கு|நாளை|இன்னைக்கு|இன்று/g,
   );
   if ((dates?.length ?? 0) > 1 || clocks.length > 1) invalid = true;
+  // Ignore past-tense absence explanations (e.g. "Main ghar pe nahi tha, parso subah" or "வீட்டில் இல்லை, நாளை காலை").
   const withoutPastAbsence = t.replace(
-    /\b(?:ghar\s+(?:pe|par)\s+)?(?:nahi|nhi|nahin)\s+(?:tha|thi|the)\b|(?:घर\s+(?:पर|पे)\s+)?(?:नहीं|नही)\s+(?:था|थी|थे)/giu,
+    /\b(?:(?:ghar|home|office|available|cash|network|koi)\s+(?:pe|par|mein|at)?\s*)?(?:nahi|nhi|nahin)\s+(?:tha|thi|the)\b|(?:घर|ऑफिस|नकद|कोई)?\s*(?:पर|पे|में)?\s*(?:नहीं|नही)\s+(?:था|थी|थे)|(?:வீட்டில்|பணம்)\s*இல்லை|\bveetla\s+illa\b/giu,
     '',
   );
   const rejection =
@@ -381,6 +396,6 @@ export function mask(t: string) {
 // Extra strict masking specifically for third-party LLM prompts (Legal requirement M6).
 export function maskForLlm(t: string) {
   return mask(t)
-    .replace(/\b(?:flat|house|plot|apt|b-)\s*[\w/-]+\b/gi, '[unit]')
+    .replace(/\b(?:flat|house|h\.no|plot|apt|tower|b-)\s*[\w/-]+\b/gi, '[unit]')
     .replace(/(?:^|\D)[1-9]\d{5}(?!\d)/g, ' [pincode]');
 }

@@ -144,6 +144,23 @@ export default function Home() {
     await call('tms/sync', { per_page: 25, max_pages: 1, limit: 20 });
     await refresh();
   };
+  const checkPin = async (pincode: string) =>
+    (await call('tms/check-pincode', { pincode })) as {
+      pincode: string;
+      valid: boolean;
+      serviceable: boolean;
+    };
+  const exportCsv = () =>
+    act(async () => {
+      const res = (await call('export', {})) as { filename: string; csv: string };
+      const blob = new Blob([res.csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = res.filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
   const reset = () => {
     window.history.replaceState(null, '', window.location.pathname);
     localStorage.removeItem(sessionKey);
@@ -340,7 +357,7 @@ export default function Home() {
             </div>
           </>
         ) : page === 1 ? (
-          <Analytics items={data.cases} />
+          <Analytics items={data.cases} onExport={exportCsv} />
         ) : page === 2 ? (
           <Lab api={call} act={act} busy={busy} />
         ) : (
@@ -387,6 +404,7 @@ export default function Home() {
           reset={reset}
           onConnectTms={connectTms}
           onSyncTms={syncTms}
+          onCheckPin={checkPin}
         />
       )}
     </>

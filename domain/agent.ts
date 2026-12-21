@@ -222,12 +222,12 @@ export function turn(s: Shipment, raw: string, policy: Policy, at: number, opts?
   if (topic === 'human') return handoff('Customer asked for help');
 
   const wantsPrepaid =
-    /prepaid|pre-paid|pay online|online pay|upi link|pay (?:via|by) upi|ऑनलाइन भुगतान|ऑनलाइन पे|प्रीपेड|ஆன்லைனில் செலுத்|முன்பணம்/.test(
+    /prepaid|pre-paid|pay online|online pay|online payment|upi link|payment link|gpay|phonepe|paytm|bhim|pay (?:via|by) (?:upi|card)|convert to prepaid|link bhej|ऑनलाइन भुगतान|ऑनलाइन पे|प्रीपेड|ஆன்லைனில் செலுத்|முன்பணம்/.test(
       t,
     ) || topic === 'prepaid';
   if (wantsPrepaid) {
     const rejectsPrepaid =
-      /no prepaid|not prepaid|prepaid nahi|online nahi|no online|don['’]?t want (?:prepaid|online)|प्रीपेड नहीं|ऑनलाइन नहीं|முன்பணம் வேண்டாம்/.test(
+      /no prepaid|not prepaid|prepaid nahi|online nahi|no online|don['’]?t (?:want (?:prepaid|online)|send (?:payment )?link)|प्रीपेड नहीं|ऑनलाइन नहीं|முன்பணம் வேண்டாம்/.test(
         t,
       );
     if (rejectsPrepaid) {

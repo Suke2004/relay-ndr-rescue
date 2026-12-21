@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { begin, turn, takeover, verified, type PinVerdict } from '../domain/agent.ts';
 import { mask, blocked, abusive, yes, stop, clean, extractAddress, classify } from '../domain/intent.ts';
 import { classifyWithLlm, isLlmConfigured } from '../domain/llm.ts';
-import { anonymizeToRegression, type RegressionCase } from '../domain/intelligence.ts';
+import { anonymizeToRegression, priorityScore, type RegressionCase } from '../domain/intelligence.ts';
 import {
   log,
   say,
@@ -383,6 +383,14 @@ export async function api(request: Request, env: { DB: D1Database; ENABLE_EVAL_A
         voice_configured: isVoiceConfigured(),
       });
     }
+    if (path === '/api/metrics' && request.method === 'GET') {
+      const store = new Store(env.DB);
+      return json({
+        status: 'ok',
+        timestamp: new Date().toISOString(),
+        ...(await store.summaryMetrics()),
+      });
+    }
     if (request.method !== 'POST') throw new Problem(405, 'Use POST');
     if (!request.headers.get('content-type')?.includes('application/json'))
       throw new Problem(415, 'Use JSON');
@@ -487,13 +495,82 @@ export async function api(request: Request, env: { DB: D1Database; ENABLE_EVAL_A
 
     if (path === '/api/inbox') {
       return json({
-        cases: await store.list(tenant),
+        cases: await store.list(tenant, tmsClient),
         policies,
         mode: ws.mode || (isDemo ? 'demo' : 'live'),
         tmsBaseUrl: ws.tms_base_url || process.env.TMS_BASE_URL || DEFAULT_TMS_BASE_URL,
         tmsConnected: Boolean(tmsClient),
         voiceWebhookConfigured: isVoiceConfigured(),
         llmConfigured: isLlmConfigured(),
+      });
+    }
+
+    if (path === '/api/tms/check-pincode') {
+      const d = z.object({ pincode: z.string().trim().regex(/^\d{4,6}$/) }).parse(body);
+      if (tmsClient) {
+        const res = await tmsClient.checkPincode(d.pincode);
+        return json({ ...res, source: 'tms' });
+      }
+      const fallbackClient = new TmsClient({
+        apiKey: 'public-probe',
+        baseUrl: process.env.TMS_BASE_URL || DEFAULT_TMS_BASE_URL,
+      });
+      try {
+        const res = await fallbackClient.checkPincode(d.pincode);
+        return json({ ...res, source: 'tms' });
+      } catch {
+        throw new Problem(400, 'Connect a TMS API key to verify live pincode serviceability.');
+      }
+    }
+
+    if (path === '/api/export') {
+      const list = await store.list(tenant, tmsClient);
+      const esc = (v: unknown) => {
+        const str = String(v ?? '').replace(/"/g, '""');
+        return /^[=+\-@\t\r]/.test(str) ? `"'${str}"` : `"${str}"`;
+      };
+      const header = [
+        'AWB',
+        'Brand',
+        'City',
+        'Reason',
+        'Attempt',
+        'Language',
+        'COD_INR',
+        'Status',
+        'Priority_Level',
+        'Priority_Score',
+        'Verified_Outcome',
+        'Opted_Out',
+        'Voice_Status',
+        'Resolution_Minutes',
+      ].join(',');
+      const rows = list.map((s) => {
+        const p = priorityScore(s);
+        const mins = s.resultAt ? ((s.resultAt - s.created) / 60000).toFixed(1) : '';
+        return [
+          s.awb,
+          s.brand,
+          s.city,
+          s.reason,
+          s.attemptNo ?? 1,
+          s.lang,
+          s.amount,
+          s.delivered ? 'Delivered' : s.status,
+          p.level,
+          p.score,
+          s.verified?.kind || '',
+          s.optedOut ? 'yes' : 'no',
+          s.voiceCall?.status || '',
+          mins,
+        ]
+          .map(esc)
+          .join(',');
+      });
+      return json({
+        filename: `relay-ndr-export-${isoDate(Date.now())}.csv`,
+        rows: list.length,
+        csv: [header, ...rows].join('\n'),
       });
     }
 

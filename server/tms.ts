@@ -76,10 +76,31 @@ export type TmsClientOptions = {
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const windowBuckets = new Map<string, number[]>();
 const pincodeCache = new Map<string, { value: TmsPincodeResult; expires: number }>();
+const pincodeInFlight = new Map<string, Promise<TmsPincodeResult>>();
+const MAX_PINCODE_CACHE = 500;
+const MAX_WINDOW_BUCKETS = 250;
 
 export function clearTmsCaches() {
   windowBuckets.clear();
   pincodeCache.clear();
+  pincodeInFlight.clear();
+}
+
+function pruneBuckets(now: number) {
+  if (windowBuckets.size < MAX_WINDOW_BUCKETS) return;
+  for (const [key, list] of windowBuckets) {
+    const kept = list.filter((t) => now - t < 60000);
+    if (kept.length === 0) windowBuckets.delete(key);
+    else windowBuckets.set(key, kept);
+  }
+}
+
+function setPincodeCache(key: string, value: TmsPincodeResult) {
+  if (pincodeCache.size >= MAX_PINCODE_CACHE) {
+    const oldestKey = pincodeCache.keys().next().value;
+    if (oldestKey) pincodeCache.delete(oldestKey);
+  }
+  pincodeCache.set(key, { value, expires: Date.now() + 5 * 60000 });
 }
 
 export class TmsClient {
@@ -107,6 +128,7 @@ export class TmsClient {
 
   private async acquireSlot() {
     const now = Date.now();
+    pruneBuckets(now);
     const list = (windowBuckets.get(this.bucketKey) || []).filter((t) => now - t < 60000);
     if (list.length >= this.maxPerMinute) {
       const oldest = list[0];
@@ -237,14 +259,24 @@ export class TmsClient {
     const key = this.baseUrl + '::' + pincode;
     const cached = pincodeCache.get(key);
     if (cached && cached.expires > Date.now()) return cached.value;
-    const result = await this.request<TmsPincodeResult>('GET', `/v1/pincodes/${encodeURIComponent(pincode)}`);
-    const normalized: TmsPincodeResult = {
-      pincode: String(result.pincode ?? pincode),
-      valid: Boolean(result.valid),
-      serviceable: Boolean(result.serviceable),
-    };
-    pincodeCache.set(key, { value: normalized, expires: Date.now() + 5 * 60000 });
-    return normalized;
+    const existing = pincodeInFlight.get(key);
+    if (existing) return existing;
+    const work = (async () => {
+      try {
+        const result = await this.request<TmsPincodeResult>('GET', `/v1/pincodes/${encodeURIComponent(pincode)}`);
+        const normalized: TmsPincodeResult = {
+          pincode: String(result.pincode ?? pincode),
+          valid: Boolean(result.valid),
+          serviceable: Boolean(result.serviceable),
+        };
+        setPincodeCache(key, normalized);
+        return normalized;
+      } finally {
+        pincodeInFlight.delete(key);
+      }
+    })();
+    pincodeInFlight.set(key, work);
+    return work;
   }
 
   async scheduleReattempt(
@@ -380,7 +412,7 @@ export function mapTmsLanguage(lang?: string | null) {
 
 export function verifyTmsStateMatches(
   shipment: TmsShipment,
-  choice: { kind: string; day?: string; slot?: string; pin?: string; landmark?: string },
+  choice: { kind: string; day?: string; slot?: string; pin?: string; street?: string; landmark?: string },
 ): boolean {
   if (choice.kind === 'Reschedule') {
     const expectedSlot = tmsSlotName(choice.slot);
@@ -392,9 +424,13 @@ export function verifyTmsStateMatches(
   }
   if (choice.kind === 'Address') {
     if (choice.pin && shipment.address?.pincode && shipment.address.pincode !== choice.pin) return false;
+    const streetMatches =
+      !choice.street ||
+      !shipment.address?.line1 ||
+      shipment.address.line1.trim().toLowerCase() === choice.street.trim().toLowerCase();
     return (
       shipment.status === 'ADDRESS_UPDATED' ||
-      (!!choice.pin && shipment.address?.pincode === choice.pin)
+      (!!choice.pin && shipment.address?.pincode === choice.pin && streetMatches)
     );
   }
   if (choice.kind === 'Landmark') {

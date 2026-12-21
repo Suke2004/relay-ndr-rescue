@@ -255,7 +255,113 @@ test('Eval route accepts real TMS keys, reconciles lost write response without d
       { name: 'Test', wrongOutcome: 'Bad', expectedAction: 'None' },
     );
     assert.ok(!JSON.stringify(anon).includes('Secret Customer'));
+
+    // Verify GET /api/metrics (PII-free)
+    const metricsRes = await api(new Request('https://prod.invalid/api/metrics'), { DB, ENABLE_EVAL_API: 'true' });
+    assert.equal(metricsRes.status, 200);
+    const metricsJson = await metricsRes.json();
+    assert.ok(metricsJson.total_cases >= 1);
+    assert.ok(metricsJson.cross_shipment_opt_outs >= 1);
+    assert.ok(metricsJson.regression_tests >= 1);
+    assert.ok(!JSON.stringify(metricsJson).includes('9999988888'));
+
+    // Verify POST /api/export returns clean PII-free CSV
+    const exp = await post('export', {}, 'tms_live_key_1234');
+    assert.equal(exp.status, 200);
+    assert.match(exp.csv, /^AWB,Brand,City,Reason/);
+    assert.ok(!exp.csv.includes('9999988888'));
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('Pincode lookup coalesces concurrent identical requests to save 30 rpm quota', async () => {
+  clearTmsCaches();
+  let calls = 0;
+  const client = new TmsClient({
+    apiKey: 'tms_coalesce',
+    baseUrl: 'https://tms.invalid',
+    fetchImpl: async () => {
+      calls++;
+      await new Promise((r) => setTimeout(r, 25));
+      return Response.json({ pincode: '560038', valid: true, serviceable: true });
+    },
+  });
+  const results = await Promise.all([
+    client.checkPincode('560038'),
+    client.checkPincode('560038'),
+    client.checkPincode('560038'),
+  ]);
+  assert.equal(calls, 1);
+  assert.ok(results.every((r) => r.serviceable));
+});
+
+test('verifyTmsStateMatches rejects stale line1 even when pincode is identical', async () => {
+  const { verifyTmsStateMatches } = await import('../server/tms.ts');
+  assert.equal(
+    verifyTmsStateMatches(
+      { awb: 'X', status: 'NDR', address: { line1: 'Old Street 1', pincode: '560038' } },
+      { kind: 'Address', street: 'New Flat 302', pin: '560038' },
+    ),
+    false,
+  );
+  assert.equal(
+    verifyTmsStateMatches(
+      { awb: 'X', status: 'NDR', address: { line1: 'New Flat 302', pincode: '560038' } },
+      { kind: 'Address', street: 'New Flat 302', pin: '560038' },
+    ),
+    true,
+  );
+  assert.equal(
+    verifyTmsStateMatches(
+      { awb: 'X', status: 'NDR', payment_mode: 'PREPAID_PENDING', payment_link: 'https://pay.example/1' },
+      { kind: 'Prepaid' },
+    ),
+    true,
+  );
+});
+
+test('Adversarial unseen paraphrases generalize across English, Hinglish, Hindi, and Tamil', async () => {
+  const { turn } = await import('../domain/agent.ts');
+  const mon = Date.parse('2026-12-21T03:00:00Z');
+  const p = defaults().Default;
+  const run = (reason, lang, city, msgs) => {
+    const s = begin({ ...origin(0), reason, lang, city }, p, mon);
+    msgs.forEach((m, i) => turn(s, m, p, mon + (i + 1) * 1000));
+    return s;
+  };
+
+  // GPay/PhonePe prepaid phrasing
+  assert.equal(run('COD issue', 'English', 'Bengaluru', ['Can I pay via GPay? Send payment link', 'Yes please do']).draft?.kind, 'Prepaid');
+  assert.equal(run('COD issue', 'Hinglish', 'Mumbai', ['Payment link bhej do, Paytm se pay karunga', 'Haan bilkul']).draft?.kind, 'Prepaid');
+
+  // Landmark with "behind" & unpunctuated PIN
+  const addr = run('Wrong address', 'Bengaluru' === 'Bengaluru' ? 'English' : 'English', 'Bengaluru', ['New address is 14A Park Street behind Apollo Hospital 560038', 'Perfect']);
+  assert.equal(addr.draft?.kind, 'Address');
+  assert.equal(addr.draft?.pin, '560038');
+  assert.equal(addr.draft?.landmark, 'Apollo Hospital');
+
+  // Tamil colloquial past-absence + morning
+  const ta = run('Unreachable', 'தமிழ்', 'Chennai', ['வீட்டில் இல்லை, நாளைக்கு காலை வாருங்கள்', 'ஓகே']);
+  assert.equal(ta.draft?.kind, 'Reschedule');
+  assert.match(ta.draft?.slot || '', /Morning/);
+
+  // Hinglish 2-days-later & office hours slot
+  const hi2 = run('Unreachable', 'Hinglish', 'Delhi', ['Main available nahi tha, 2 din baad after office', 'Confirm kar do']);
+  assert.equal(hi2.draft?.kind, 'Reschedule');
+  assert.equal(hi2.draft?.day, '2026-12-23');
+  assert.match(hi2.draft?.slot || '', /Evening/);
+
+  // Free tomorrow morning MUST NOT trigger blocked() "free delivery" rule!
+  const freeSlot = run('Unreachable', 'English', 'Mumbai', ['I am free tomorrow morning', 'Works for me']);
+  assert.equal(freeSlot.draft?.kind, 'Reschedule');
+
+  // Scam / fraud abuse closes politely without write-back
+  assert.equal(run('Unreachable', 'English', 'Mumbai', ['This is a scam, you fraudsters']).status, 'Closed');
+
+  // Compensation / waiver triggers no_promise safety rule
+  assert.equal(run('COD issue', 'English', 'Mumbai', ['Give me compensation or waive delivery fee']).events.some((e) => e.label === 'Safety rule applied'), true);
+
+  // Already bought elsewhere triggers RTO confirmation
+  assert.equal(run('Refused', 'English', 'Pune', ['I already bought elsewhere, cancel my order', 'Proceed']).draft?.kind, 'Return');
 });

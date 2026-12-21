@@ -71,7 +71,11 @@ docker run -p 3000:3000 -v relay-data:/data \
 ## Documentation
 
 - [Discovery Note (M1)](docs/discovery.md)
+- [API Reference & Eval Hooks](docs/api-reference.md)
 - [Evaluation & Rubric Report (G1)](docs/evaluation.md)
 - [Architecture Overview](ARCHITECTURE.md)
+- [Security, Privacy & Safety (M6)](docs/security-and-privacy.md)
+- [Deployment Guide](docs/deployment.md)
+- [Operations & Incident Runbook](docs/runbook.md)
 - [Walkthrough Guide](docs/walkthrough.md)
 - [AI Usage Disclosure](docs/ai-usage.md)

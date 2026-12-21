@@ -17,6 +17,8 @@ import {
   Bug,
   PlugZap,
   RefreshCw,
+  Download,
+  MapPin,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -279,7 +281,7 @@ export function Lab({ api, act, busy }: { api: Call; act: Act; busy: boolean }) 
   );
 }
 
-export function Analytics({ items }: { items: Shipment[] }) {
+export function Analytics({ items, onExport }: { items: Shipment[]; onExport?: () => void }) {
   const m = metrics(items);
   const [volume, setVolume] = useState(2000);
   const [rate, setRate] = useState(40);
@@ -295,7 +297,15 @@ export function Analytics({ items }: { items: Shipment[] }) {
       <Stats items={items} />
       <div className="analytics">
         <section className="contentbox padded">
-          <h3>Delivery outcomes</h3>
+          <div className="bar">
+            <h3>Delivery outcomes</h3>
+            {onExport && (
+              <button className="outline" onClick={onExport}>
+                <Download size={15} />
+                Export CSV
+              </button>
+            )}
+          </div>
           <p>Each shipment counts once. Live TMS updates verify directly against the carrier API.</p>
           {(
             [
@@ -669,6 +679,7 @@ export function ApiInfo({
   reset,
   onConnectTms,
   onSyncTms,
+  onCheckPin,
 }: {
   token: string;
   mode: string;
@@ -677,11 +688,14 @@ export function ApiInfo({
   reset: () => void;
   onConnectTms: (opts: { api_key?: string; base_url?: string; create_sandbox?: boolean }) => Promise<void>;
   onSyncTms: () => Promise<void>;
+  onCheckPin: (pincode: string) => Promise<{ pincode: string; valid: boolean; serviceable: boolean }>;
 }) {
   const [apiKey, setApiKey] = useState('');
   const [baseUrl, setBaseUrl] = useState(tmsBaseUrl || 'https://d2fx6o52qv8n2b.cloudfront.net');
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
+  const [pinInput, setPinInput] = useState('560038');
+  const [pinMsg, setPinMsg] = useState('');
 
   const run = async (fn: () => Promise<void>, okText: string) => {
     setBusy(true);
@@ -749,6 +763,36 @@ export function ApiInfo({
         )}
       </div>
       {statusMsg && <pre>{statusMsg}</pre>}
+
+      <h3 style={{ marginTop: 14 }}>Live Pincode Serviceability Check</h3>
+      <div className="endpoint">
+        <input
+          value={pinInput}
+          maxLength={6}
+          onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ''))}
+          placeholder="560038"
+          aria-label="Pincode to verify"
+        />
+        <button
+          className="soft"
+          disabled={busy || pinInput.length < 4}
+          onClick={async () => {
+            setPinMsg('Checking…');
+            try {
+              const r = await onCheckPin(pinInput);
+              setPinMsg(
+                `${r.pincode} → valid=${r.valid}, serviceable=${r.serviceable}`,
+              );
+            } catch (e) {
+              setPinMsg(e instanceof Error ? e.message : 'Lookup failed');
+            }
+          }}
+        >
+          <MapPin size={15} />
+          Check PIN
+        </button>
+      </div>
+      {pinMsg && <p className="note" style={{ marginTop: 4 }}>{pinMsg}</p>}
 
       <h3 style={{ marginTop: 14 }}>Automated Evaluation Hooks</h3>
       <p>Both endpoints accept real TMS sandbox keys and synchronously complete TMS write-backs before responding.</p>
