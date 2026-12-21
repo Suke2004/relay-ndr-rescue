@@ -14,11 +14,17 @@ export const lines = {
     'डिलीवरी के समय आपसे संपर्क नहीं हुआ। दोबारा किस दिन और किस समय आएँ?',
     'டெலிவரியின்போது உங்களைத் தொடர்புகொள்ள முடியவில்லை. மீண்டும் எந்த நாள், எந்த நேரத்தில் வரலாம்?',
   ],
+  'Future delivery': [
+    'We noted you asked to deliver later. Which day (today to 3 days ahead, excluding Sundays) and slot works for you?',
+    'Aapne baad mein delivery maangi thi. Aaj se agle 3 din (Sunday chhodkar) mein kaunsa din aur slot theek rahega?',
+    'आपने बाद में डिलीवरी का अनुरोध किया था। आज से अगले 3 दिनों में (रविवार छोड़कर) कौन सा दिन और समय ठीक रहेगा?',
+    'பின்னர் டெலிவரி செய்யுமாறு கேட்டிருந்தீர்கள். இன்று முதல் அடுத்த 3 நாட்களில் (ஞாயிறு தவிர) எந்த நாள், நேரம் வசதியாக இருக்கும்?',
+  ],
   'Wrong address': [
-    'We couldn’t find your address. Please share the house number, street and six-digit PIN.',
-    'Address nahi mila. House number, street aur 6 digit PIN bhej dijiye.',
-    'आपका पता नहीं मिला। मकान नंबर, गली और छह अंकों का पिन कोड भेजें।',
-    'உங்கள் முகவரி கிடைக்கவில்லை. வீட்டு எண், தெரு, ஆறு இலக்க அஞ்சல் குறியீட்டைச் சொல்லுங்கள்.',
+    'We couldn’t find your address. Please share the house number, street, nearby landmark and six-digit PIN.',
+    'Address nahi mila. House number, street, landmark aur 6 digit PIN bhej dijiye.',
+    'आपका पता नहीं मिला। मकान नंबर, गली, पास की पहचान और छह अंकों का पिन कोड भेजें।',
+    'உங்கள் முகவரி கிடைக்கவில்லை. வீட்டு எண், தெரு, அருகிலுள்ள அடையாளம் மற்றும் ஆறு இலக்க அஞ்சல் குறியீட்டைச் சொல்லுங்கள்.',
   ],
   'Missing landmark': [
     'Our rider could use a landmark. What should they look for nearby?',
@@ -39,10 +45,10 @@ export const lines = {
     'பார்சல் மறுக்கப்பட்டது. மீண்டும் அனுப்பவா அல்லது திருப்பி அனுப்பவா?',
   ],
   'COD issue': [
-    'Cash payment didn’t work out. Would you like to request prepaid delivery or choose another slot?',
-    'Cash payment nahi ho payi. Prepaid chahiye ya naya delivery time?',
-    'नकद भुगतान नहीं हो पाया। प्रीपेड चाहिए या नया समय चुनेंगे?',
-    'பணமாகச் செலுத்த முடியவில்லை. முன்பணம் செலுத்த விரும்புகிறீர்களா அல்லது வேறு நேரம் வேண்டுமா?',
+    'Cash payment didn’t work out. Would you like to switch to prepaid online payment or choose another delivery slot?',
+    'Cash payment nahi ho payi. Prepaid online payment karna chahenge ya naya delivery slot?',
+    'नकद भुगतान नहीं हो पाया। क्या आप ऑनलाइन प्रीपेड भुगतान करना चाहेंगे या नया समय चुनेंगे?',
+    'பணமாகச் செலுத்த முடியவில்லை. ஆன்லைனில் முன்பணம் செலுத்த விரும்புகிறீர்களா அல்லது வேறு நேரம் வேண்டுமா?',
   ],
   slot: [
     'Choose morning (9–12), afternoon (12–5), or evening (5–8), IST.',
@@ -51,16 +57,22 @@ export const lines = {
     'காலை (9–12), மதியம் (12–5) அல்லது மாலை (5–8) IST?',
   ],
   day: [
-    'Which day in the next seven days works for you?',
-    'Agle 7 din mein kaunsa din theek rahega?',
-    'अगले सात दिनों में कौन सा दिन ठीक रहेगा?',
-    'அடுத்த ஏழு நாட்களில் எந்த நாள் வசதியாக இருக்கும்?',
+    'Please choose a day from today to 3 days ahead (excluding Sunday).',
+    'Kripya aaj se agle 3 din mein koi din chunein (Sunday ko delivery nahi hoti).',
+    'कृपया आज से अगले 3 दिनों में कोई दिन चुनें (रविवार को डिलीवरी नहीं होती)।',
+    'இன்று முதல் அடுத்த 3 நாட்களில் ஒரு நாளைத் தேர்ந்தெடுக்கவும் (ஞாயிற்றுக்கிழமை டெலிவரி இல்லை).',
+  ],
+  sunday: [
+    'We do not deliver on Sundays. Please pick another day from today to 3 days ahead.',
+    'Sunday ko delivery nahi hoti. Kripya aaj se agle 3 din mein koi aur din chunein.',
+    'रविवार को डिलीवरी नहीं होती। कृपया आज से अगले 3 दिनों में कोई दूसरा दिन चुनें।',
+    'ஞாயிற்றுக்கிழமை டெலிவரி இல்லை. இன்று முதல் அடுத்த 3 நாட்களில் வேறு ஒரு நாளைத் தேர்ந்தெடுக்கவும்.',
   ],
   pin: [
-    'Please send the six-digit PIN for this address.',
-    'Is address ka 6 digit PIN bhej dijiye.',
-    'इस पते का छह अंकों वाला पिन कोड भेजें।',
-    'இந்த முகவரிக்கான ஆறு இலக்க அஞ்சல் குறியீட்டை அனுப்புங்கள்.',
+    'That PIN code looks incomplete or invalid. Please send a valid six-digit PIN for this address.',
+    'Yeh PIN code sahi nahi lag raha. Kripya is address ka valid 6 digit PIN bhej dijiye.',
+    'यह पिन कोड अधूरा या अमान्य लगता है। कृपया इस पते का सही छह अंकों वाला पिन कोड भेजें।',
+    'இந்த அஞ்சல் குறியீடு முழுமையாக இல்லை அல்லது தவறானது. இந்த முகவரிக்கான சரியான ஆறு இலக்க அஞ்சல் குறியீட்டை அனுப்புங்கள்.',
   ],
   street: [
     'Please send the house number and street.',
@@ -69,34 +81,40 @@ export const lines = {
     'வீட்டு எண் மற்றும் தெருவை அனுப்புங்கள்.',
   ],
   unsupported: [
-    'I can’t verify this PIN for this city. Please check it or ask for an operator.',
-    'Is city ka PIN verify nahi hua. PIN check karein ya operator se baat karein.',
-    'इस शहर का पिन सत्यापित नहीं हुआ। पिन जाँचें या ऑपरेटर से बात करें।',
-    'இந்த நகருக்கான அஞ்சல் குறியீட்டைச் சரிபார்க்க முடியவில்லை. மீண்டும் பார்க்கவும் அல்லது உதவி கேட்கவும்.',
+    'I can’t verify serviceability for this PIN code. Please share another serviceable 6-digit PIN or ask for an operator.',
+    'Is PIN code par serviceability verify nahi hui. Koi aur serviceable 6 digit PIN bhejein ya operator se baat karein.',
+    'इस पिन कोड पर डिलीवरी सेवा उपलब्ध नहीं है या सत्यापित नहीं हो सकी। दूसरा सही छह अंकों का पिन कोड भेजें या ऑपरेटर से बात करें।',
+    'இந்த அஞ்சல் குறியீட்டில் டெலிவரி சேவை சரிபார்க்க முடியவில்லை. வேறு சரியான ஆறு இலக்க அஞ்சல் குறியீட்டை அனுப்பவும் அல்லது உதவியாளரைக் கேட்கவும்.',
   ],
   stop: [
-    'You’re opted out. No more reminders will be sent.',
-    'Aapko ab koi reminder nahi aayega.',
-    'अब आपको कोई रिमाइंडर नहीं भेजा जाएगा।',
-    'இனி நினைவூட்டல் அனுப்பப்படாது.',
+    'You’re opted out. No more messages or reminders will be sent.',
+    'Aapko opt-out kar diya gaya hai. Ab aapko koi message ya reminder nahi aayega.',
+    'आपको ऑप्ट-आउट कर दिया गया है। अब आपको कोई संदेश या रिमाइंडर नहीं भेजा जाएगा।',
+    'நீங்கள் நிறுத்தப்பட்டுவிட்டீர்கள். இனி எந்தச் செய்தியும் நினைவூட்டலும் அனுப்பப்படாது.',
   ],
   close: [
-    'I’ll close this chat now. No delivery change was made.',
-    'Chat band kar raha hoon. Delivery mein koi change nahi hua.',
-    'बातचीत यहीं समाप्त करते हैं। डिलीवरी में कोई बदलाव नहीं हुआ।',
-    'இந்த உரையாடலை முடிக்கிறேன். டெலிவரியில் மாற்றம் இல்லை.',
+    'I understand you’re upset. I’ll close this chat politely with no changes made. If you need help later, please reach our operations desk.',
+    'Main aapki narazgi samajhta hoon. Chat yahi band kar raha hoon, delivery mein koi change nahi hua. Zaroorat ho toh operations desk se contact karein.',
+    'मैं आपकी परेशानी समझता हूँ। बिना किसी बदलाव के यह बातचीत यहीं समाप्त कर रहा हूँ। सहायता के लिए हमारी ऑपरेशंस टीम से संपर्क करें।',
+    'உங்கள் சிரமத்தைப் புரிந்துகொள்கிறேன். எந்த மாற்றமும் செய்யாமல் இந்த உரையாடலை முடிக்கிறேன். உதவிக்கு எங்கள் செயல்பாட்டுக் குழுவைத் தொடர்புகொள்ளலாம்.',
   ],
   handoff: [
-    'An operator will need to check this. I’ve paused automatic changes.',
-    'Operator check karenge. Automatic changes ruk gaye hain.',
-    'ऑपरेटर इसकी जाँच करेंगे। अपने आप बदलाव नहीं होगा।',
-    'உதவியாளர் இதைச் சரிபார்ப்பார். தானியங்கி மாற்றங்கள் நிறுத்தப்பட்டன.',
+    'An operator from our operations desk will check this for you. I’ve paused automatic changes.',
+    'Hamari operations team ke operator ise check karenge. Automatic changes rok diye gaye hain.',
+    'हमारी ऑपरेशंस टीम के ऑपरेटर इसकी जाँच करेंगे। अपने आप बदलाव नहीं होगा।',
+    'எங்கள் செயல்பாட்டுக் குழுவின் உதவியாளர் இதைச் சரிபார்ப்பார். தானியங்கி மாற்றங்கள் நிறுத்தப்பட்டன.',
   ],
   safe: [
-    'I can help with delivery only. I can’t offer refunds or discounts. Never share payment details here.',
-    'Main sirf delivery mein madad kar sakta hoon. Refund ya discount nahi de sakta. Payment details mat bhejiye.',
-    'मैं केवल डिलीवरी में मदद कर सकता हूँ। रिफ़ंड या छूट नहीं दे सकता। भुगतान की जानकारी न भेजें।',
-    'டெலிவரிக்கு மட்டுமே உதவ முடியும். பணம் திரும்பவோ தள்ளுபடியோ வழங்க முடியாது. பண விவரங்களை அனுப்பாதீர்கள்.',
+    'I can’t offer refunds, discounts, or coupons—I can only help with your delivery. Would you like to schedule a re-attempt or return the parcel?',
+    'Main refund, discount ya coupon nahi de sakta—sirf delivery mein madad kar sakta hoon. Kya aap dobara delivery schedule karna chahenge ya parcel wapas bhejein?',
+    'मैं रिफ़ंड, छूट या कूपन नहीं दे सकता—मैं केवल डिलीवरी में मदद कर सकता हूँ। क्या आप दोबारा डिलीवरी शेड्यूल करना चाहेंगे या पार्सल वापस भेजें?',
+    'என்னால் பணம் திரும்பவோ தள்ளுபடியோ வழங்க முடியாது—டெலிவரிக்கு மட்டுமே உதவ முடியும். மீண்டும் டெலிவரி செய்யலாமா அல்லது பார்சலைத் திருப்பி அனுப்பலாமா?',
+  ],
+  redirect: [
+    'I can only help with your delivery for this order. Would you like to pick a new delivery slot, update the address, pay online, or cancel?',
+    'Main sirf is order ki delivery mein madad kar sakta hoon. Kya aap naya delivery slot, address update, prepaid link ya return chahte hain?',
+    'मैं केवल इस ऑर्डर की डिलीवरी में मदद कर सकता हूँ। क्या आप नया समय चुनना, पता बदलना, ऑनलाइन भुगतान या ऑर्डर वापस करना चाहते हैं?',
+    'இந்த ஆர்டரின் டெலிவரிக்கு மட்டுமே உதவ முடியும். புதிய நேரம், முகவரி மாற்றம், ஆன்லைன் கட்டணம் அல்லது ரத்து செய்ய வேண்டுமா?',
   ],
   no: [
     'I’ve discarded that change. What would you prefer?',
@@ -105,34 +123,34 @@ export const lines = {
     'அந்த மாற்றத்தை நீக்கிவிட்டேன். என்ன செய்ய விரும்புகிறீர்கள்?',
   ],
   clarify: [
-    'Could you say that another way? I can help with delivery or connect you to an operator.',
-    'Thoda aur batayenge? Main delivery mein help kar sakta hoon ya operator se jod sakta hoon.',
-    'कृपया फिर से बताइए। मैं डिलीवरी में मदद कर सकता हूँ या ऑपरेटर से जोड़ सकता हूँ।',
-    'வேறுவிதமாகச் சொல்ல முடியுமா? டெலிவரிக்கு உதவலாம் அல்லது உதவியாளருடன் இணைக்கலாம்.',
+    'Could you clarify that? I can help with a re-attempt slot, address update, prepaid link, or connecting you to an operator.',
+    'Thoda aur batayenge? Main naya slot, address update, prepaid link ya operator se jod sakta hoon.',
+    'कृपया थोड़ा और बताइए। मैं दोबारा डिलीवरी, पता बदलने, प्रीपेड लिंक या ऑपरेटर से जोड़ने में मदद कर सकता हूँ।',
+    'தயவுசெய்து தெளிவாகச் சொல்ல முடியுமா? புதிய நேரம், முகவரி மாற்றம், முன்பணம் அல்லது உதவியாளருடன் இணைக்க உதவலாம்.',
   ],
   reminder: [
-    'One quick reminder. Do you still need help with this delivery?',
-    'Ek reminder. Kya aapko abhi bhi delivery mein help chahiye?',
-    'एक बार याद दिला रहे हैं। क्या आपको अभी भी डिलीवरी में मदद चाहिए?',
-    'ஒரு நினைவூட்டல். டெலிவரிக்கு இன்னும் உதவி வேண்டுமா?',
+    'One quick reminder. Do you still need help with this delivery? Reply here and we’ll take care of it.',
+    'Ek reminder. Kya aapko abhi bhi delivery mein help chahiye? Reply karein, hum madad karenge.',
+    'एक बार याद दिला रहे हैं। क्या आपको अभी भी डिलीवरी में मदद चाहिए? उत्तर दें, हम मदद करेंगे।',
+    'ஒரு நினைவூட்டல். இந்த டெலிவரிக்கு இன்னும் உதவி வேண்டுமா? பதிலளிக்கவும், நாங்கள் உதவுகிறோம்.',
   ],
   done: [
-    'Confirmed. Your delivery request has been recorded.',
-    'Ho gaya. Aapki delivery request darj ho gayi hai.',
-    'आपका अनुरोध दर्ज हो गया है।',
-    'உங்கள் டெலிவரி கோரிக்கை பதிவு செய்யப்பட்டது.',
+    'Confirmed. Your delivery request has been saved to the TMS.',
+    'Ho gaya. Aapki delivery request TMS mein save ho gayi hai.',
+    'पुष्टि हो गई। आपका डिलीवरी अनुरोध TMS में दर्ज हो गया है।',
+    'உறுதி செய்யப்பட்டது. உங்கள் டெலிவரி கோரிக்கை TMS-ல் பதிவு செய்யப்பட்டது.',
   ],
   returned: [
-    'Understood. The return is confirmed. Thank you.',
-    'Theek hai, return confirm ho gaya. Shukriya.',
-    'ठीक है, वापसी की पुष्टि हो गई है। धन्यवाद।',
-    'திருப்பி அனுப்புவது உறுதியானது. நன்றி.',
+    'Understood. The return (RTO) has been confirmed in the TMS. Thank you.',
+    'Theek hai, return (RTO) TMS mein confirm ho gaya hai. Shukriya.',
+    'ठीक है, वापसी (RTO) की पुष्टि TMS में हो गई है। धन्यवाद।',
+    'திருப்பி அனுப்புவது (RTO) TMS-ல் உறுதியானது. நன்றி.',
   ],
   pending: [
-    'I’m checking the carrier record. Please don’t submit again.',
-    'Carrier record check ho raha hai. Dobara mat bhejiye.',
-    'रिकॉर्ड की जाँच हो रही है। दोबारा अनुरोध न भेजें।',
-    'பதிவைச் சரிபார்க்கிறேன். மீண்டும் அனுப்ப வேண்டாம்.',
+    'I’m checking the TMS record. Please don’t submit again.',
+    'TMS record check ho raha hai. Dobara mat bhejiye.',
+    'TMS रिकॉर्ड की जाँच हो रही है। दोबारा अनुरोध न भेजें।',
+    'TMS பதிவைச் சரிபார்க்கிறேன். மீண்டும் அனுப்ப வேண்டாம்.',
   ],
 };
 export function greeting(s: Shipment, rule: Policy) {
@@ -160,15 +178,29 @@ export function confirmText(s: Shipment, c: Choice) {
     );
   if (c.kind === 'Prepaid')
     summary = word(
-      'Request prepaid delivery. No payment is taken here',
-      'Prepaid ki request. Yahan payment nahi li jaati',
-      'प्रीपेड का अनुरोध। यहाँ भुगतान नहीं लिया जाता',
-      'முன்பணம் கோரிக்கை. இங்கே பணம் பெறப்படாது',
+      'Switch to prepaid online payment (payment link will be sent by TMS). No payment is taken in this chat',
+      'Prepaid online payment par switch karna (payment link TMS bhejega). Yahan payment nahi li jaati',
+      'प्रीपेड ऑनलाइन भुगतान पर बदलना (भुगतान लिंक TMS भेजेगा)। इस चैट में भुगतान नहीं लिया जाता',
+      'முன்பணம் ஆன்லைன் கட்டணத்திற்கு மாற்றம் (இணைப்பை TMS அனுப்பும்). இங்கே பணம் பெறப்படாது',
     );
-  if (c.kind === 'Address')
-    summary = word('New address', 'Naya address', 'नया पता', 'புதிய முகவரி') + ' · ' + c.detail;
+  if (c.kind === 'Address') {
+    const parts = [c.street, c.landmark ? 'near ' + c.landmark : '', c.pin].filter(Boolean);
+    summary = word('New address', 'Naya address', 'नया पता', 'புதிய முகவரி') + ' · ' + parts.join(', ');
+  }
   if (c.kind === 'Landmark')
     summary = word('Landmark', 'Landmark', 'पहचान', 'அடையாளம்') + ' · ' + c.detail;
+
+  const riskNote =
+    c.kind === 'Reschedule' && s.riskWarning
+      ? ' ' +
+        word(
+          'Tip: Since earlier attempts missed in a similar window, an evening slot may be easier—or confirm this slot to keep it.',
+          'Tip: Pehle is time par miss hua tha, shaam ka slot try kar sakte hain—ya yahi confirm karein.',
+          'सुझाव: पहले भी संपर्क नहीं हो पाया था, शाम का समय सुविधाजनक हो सकता है—या यही पुष्टि करें।',
+          'குறிப்பு: முன்பும் தொடர்புகொள்ள முடியவில்லை; மாலை நேரம் வசதியாக இருக்கலாம்—அல்லது இதையே உறுதிசெய்யவும்.',
+        )
+      : '';
+
   return (
     summary +
     '. ' +
@@ -177,6 +209,7 @@ export function confirmText(s: Shipment, c: Choice) {
       'Sahi hai? Haan likhein ya change batayein.',
       'सही है? हाँ लिखें या बदलाव बताएँ।',
       'சரியா? ஆம் என பதிலளிக்கவும் அல்லது மாற்றத்தைச் சொல்லவும்.',
-    )
+    ) +
+    riskNote
   );
 }

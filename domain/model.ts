@@ -7,6 +7,7 @@ export const reasons = [
   'Refused',
   'Missing landmark',
   'COD issue',
+  'Future delivery',
 ] as const;
 export type Reason = (typeof reasons)[number];
 export const actions = ['Reschedule', 'Address', 'Landmark', 'Prepaid', 'Return'] as const;
@@ -22,27 +23,45 @@ export type Status =
   | 'Returned'
   | 'Stopped'
   | 'Closed';
-export const brands = ['Northstar', 'Bloom & Co', 'Studio Nine'] as const;
-export type Brand = (typeof brands)[number];
+export const brands = [
+  'Wakefit',
+  'Plum',
+  'boAt',
+  'Bewakoof',
+  'Mamaearth',
+  'Snitch',
+  'Sugar Cosmetics',
+  'Lenskart Lite',
+  'The Souled Store',
+  'Bombay Shaving Co',
+  'Northstar',
+  'Bloom & Co',
+  'Studio Nine',
+] as const;
+export type Brand = string;
 export type Policy = {
   tone: 'Friendly' | 'Direct';
   actions: Action[];
   languages: Language[];
   reminder: number;
 };
-export type Rules = Record<Brand, Policy>;
-export const defaults = () =>
-  Object.fromEntries(
-    brands.map((name, i) => [
-      name,
-      {
-        tone: i === 2 ? 'Direct' : 'Friendly',
-        actions: [...actions],
-        languages: [...languages],
-        reminder: 30,
-      },
-    ]),
-  ) as Rules;
+export type Rules = Record<string, Policy>;
+export const defaultPolicy = (tone: 'Friendly' | 'Direct' = 'Friendly'): Policy => ({
+  tone,
+  actions: [...actions],
+  languages: [...languages],
+  reminder: 30,
+});
+export const defaults = (): Rules => {
+  const rules: Rules = { Default: defaultPolicy('Friendly') };
+  brands.forEach((name, i) => {
+    rules[name] = defaultPolicy(i % 4 === 2 ? 'Direct' : 'Friendly');
+  });
+  return rules;
+};
+export const policyFor = (rules: Rules | undefined, brand: string): Policy =>
+  rules?.[brand] || rules?.Default || defaultPolicy('Friendly');
+
 export type Choice = {
   kind: Action;
   detail: string;
@@ -54,16 +73,31 @@ export type Choice = {
 };
 export type Event = { label: string; at: number; note?: string };
 export type Message = { role: 'customer' | 'agent' | 'operator'; text: string; at: number };
+export type VoiceState = {
+  id: string;
+  status: 'queued' | 'dispatched' | 'completed';
+  at: number;
+  externalRef?: string;
+};
 export type Shipment = {
   id: string;
   awb: string;
+  ndrId?: string;
   name: string;
   city: string;
   brand: Brand;
   amount: number;
+  paymentMode?: string;
+  paymentLink?: string;
   reason: Reason;
+  reasonCode?: string;
+  courierRemark?: string;
+  attemptNo?: number;
+  currentAddress?: { line1?: string; landmark?: string; city?: string; pincode?: string };
+  phoneHash?: string;
   lang: Language;
   status: Status;
+  source?: 'tms' | 'demo';
   created: number;
   changed: number;
   messages: Message[];
@@ -76,14 +110,25 @@ export type Shipment = {
   resultAt?: number;
   nextReminder?: number;
   reminded?: boolean;
+  voiceCall?: VoiceState;
   transferred?: boolean;
   mistakes?: number;
   withheld?: boolean;
   delivered?: number;
   kind?: 'replay';
   optedOut?: boolean;
+  lastTmsSync?: number;
+  riskWarning?: string;
 };
-export type Workspace = { cases: Shipment[]; policies: Rules };
+export type Workspace = {
+  cases: Shipment[];
+  policies: Rules;
+  mode?: 'live' | 'sandbox' | 'demo';
+  tmsBaseUrl?: string | null;
+  tmsConnected?: boolean;
+  voiceWebhookConfigured?: boolean;
+  llmConfigured?: boolean;
+};
 export const finished = (s: Shipment) => ['Updated', 'Returned', 'Stopped', 'Closed'].includes(s.status);
 export const log = (s: Shipment, at: number, label: string, note?: string) => {
   s.events.push({ label, at, note });
@@ -102,14 +147,22 @@ export function metrics(items: Shipment[]) {
   const contacted = cases.filter((c) => c.messages.some((m) => m.role === 'agent')).length;
   const resolved = cases.filter((c) => c.verified && c.resultAt);
   const minutes = resolved.map((c) => (c.resultAt! - c.created) / 60000).sort((a, b) => a - b);
-  const rescued = cases.filter((c) => c.delivered && c.verified?.kind !== 'Return').length;
+  const rescued = cases.filter(
+    (c) => (c.delivered || (c.source === 'tms' && c.verified)) && c.verified?.kind !== 'Return',
+  ).length;
+  const delivered = cases.filter((c) => c.delivered && c.verified?.kind !== 'Return').length;
   const returns = resolved.filter((c) => c.verified?.kind === 'Return').length;
+  const optedOut = cases.filter((c) => c.optedOut).length;
+  const voiceEscalated = cases.filter((c) => !!c.voiceCall).length;
   return {
     total: cases.length,
     contacted,
     resolved: resolved.length,
     returns,
     rescued,
+    delivered,
+    optedOut,
+    voiceEscalated,
     active: cases.filter((s) => !finished(s)).length,
     updated: resolved.length - returns,
     rate: contacted ? Math.round((100 * rescued) / contacted) : 0,
@@ -121,11 +174,14 @@ export function metrics(items: Shipment[]) {
 }
 export const pinTable: Record<string, string[]> = {
   Bengaluru: ['560001', '560034', '560038', '560066', '560103'],
-  Hyderabad: ['500001', '500081', '500032', '500072'],
+  Hyderabad: ['500001', '500032', '500072', '500081'],
   Chennai: ['600001', '600020', '600028', '600042', '600096'],
-  Mumbai: ['400001', '400050', '400053', '400076'],
-  Delhi: ['110001', '110016', '110017', '110019', '110092'],
-  Pune: ['411001', '411014', '411028', '411045'],
+  Coimbatore: ['641001', '641012', '641018', '641035'],
+  Mumbai: ['400001', '400012', '400013', '400021', '400050', '400053', '400076'],
+  Delhi: ['110001', '110016', '110017', '110019', '110033', '110092'],
+  Pune: ['411001', '411014', '411021', '411028', '411045'],
+  Lucknow: ['226001', '226010', '226016'],
+  Patna: ['800001', '800012', '800020'],
   Kolkata: ['700001', '700019', '700091'],
   Warangal: ['506001', '506002', '506004'],
   Jaipur: ['302001', '302017'],
@@ -142,4 +198,9 @@ export const timeIST = (n: number) =>
 export const dateIST = (n: number) =>
   new Date(n).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
 export const isoDate = (n: number) => new Date(n + 19800000).toISOString().slice(0, 10);
+export const isSundayIST = (iso: string) => {
+  const parsed = Date.parse(iso + 'T00:00:00Z');
+  if (!Number.isFinite(parsed)) return false;
+  return new Date(parsed).getUTCDay() === 0;
+};
 export const slots = ['Morning (9 am–12 pm)', 'Afternoon (12–5 pm)', 'Evening (5–8 pm)'];

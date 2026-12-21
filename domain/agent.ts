@@ -17,15 +17,33 @@ import {
   clean,
   detect,
   dispute,
+  extractAddress,
   mask,
   no,
+  offTopic,
   readTime,
   refusal,
   stop,
   yes,
 } from './intent.ts';
+import { predictFailureRisk } from './intelligence.ts';
 
-export type Origin = Pick<Shipment, 'awb' | 'reason' | 'lang' | 'name' | 'city' | 'brand' | 'amount'>;
+export type Origin = Pick<Shipment, 'awb' | 'reason' | 'lang' | 'name' | 'city' | 'brand' | 'amount'> &
+  Partial<
+    Pick<
+      Shipment,
+      'ndrId' | 'reasonCode' | 'courierRemark' | 'attemptNo' | 'paymentMode' | 'currentAddress' | 'phoneHash' | 'source'
+    >
+  >;
+
+export type PinVerdict = { pincode: string; valid: boolean; serviceable: boolean; source: 'tms' | 'local' };
+
+export type TurnOptions = {
+  pinVerdict?: PinVerdict;
+  llmTopic?: 'reschedule' | 'address' | 'landmark' | 'prepaid' | 'rto' | 'human' | 'redirect' | 'unknown';
+  maxDaysAhead?: number;
+};
+
 export function begin(
   data: Origin,
   policy: Policy,
@@ -42,7 +60,7 @@ export function begin(
     changed: at,
     version: 0,
   };
-  log(s, at, 'NDR received', s.reason);
+  log(s, at, 'NDR received', s.reason + (s.attemptNo ? ` · Attempt #${s.attemptNo}` : ''));
   if (!policy.languages.includes(s.lang)) {
     s.status = 'Review';
     log(s, at, 'Language needs review');
@@ -67,6 +85,7 @@ function withdraw(s: Shipment, at: number) {
   delete s.draft;
   delete s.signed;
   delete s.pending;
+  delete s.riskWarning;
 }
 export function takeover(s: Shipment, at: number) {
   if (finished(s) || s.status === 'Verifying') return;
@@ -82,7 +101,7 @@ export function takeover(s: Shipment, at: number) {
     log(s, at, 'Operator took over', 'Automatic replies paused');
   }
 }
-export function turn(s: Shipment, raw: string, policy: Policy, at: number) {
+export function turn(s: Shipment, raw: string, policy: Policy, at: number, opts?: TurnOptions) {
   const t = clean(raw);
   if (!t || s.optedOut) return;
   if (stop(t)) {
@@ -91,7 +110,7 @@ export function turn(s: Shipment, raw: string, policy: Policy, at: number) {
     s.optedOut = true;
     delete s.nextReminder;
     say(s, at, 'STOP', 'customer');
-    log(s, at, 'Opted out', 'Reminders cancelled');
+    log(s, at, 'Opted out', 'Reminders cancelled · TMS opt-out pending');
     if (!s.verified && s.status !== 'Verifying') s.status = 'Stopped';
     say(s, at, response(s, 'stop'));
     return;
@@ -123,6 +142,11 @@ export function turn(s: Shipment, raw: string, policy: Policy, at: number) {
     s.draft = c;
     s.status = 'Confirming';
     s.mistakes = 0;
+    const risk = predictFailureRisk(s, c);
+    if (risk) {
+      s.riskWarning = risk;
+      log(s, at, 'Slot failure risk noted', 'Customer retains final choice');
+    }
     log(s, at, 'Proposal v' + s.version, c.kind);
     say(s, at, confirmText(s, c));
   };
@@ -136,7 +160,7 @@ export function turn(s: Shipment, raw: string, policy: Policy, at: number) {
   }
   if (blocked(t)) {
     withdraw(s, at);
-    log(s, at, 'Safety rule applied');
+    log(s, at, 'Safety rule applied', 'No refund or discount promised');
     reply('safe');
     return;
   }
@@ -179,39 +203,52 @@ export function turn(s: Shipment, raw: string, policy: Policy, at: number) {
     reply('Unreachable');
     return;
   }
-  const when = readTime(t, at);
+  if (offTopic(t)) {
+    log(s, at, 'Off-topic redirected');
+    reply('redirect');
+    return;
+  }
+  const when = readTime(t, at, opts?.maxDaysAhead ?? 3);
   if ((refusal(t) || dispute(t)) && (when.day || when.slot || t.includes('?'))) {
     withdraw(s, at);
     reply('clarify');
     return;
   }
-  if (refusal(t) || dispute(t)) return propose({ kind: 'Return', detail: 'Return to sender' });
-  const topic = classify(input);
+  if (refusal(t) || dispute(t) || opts?.llmTopic === 'rto')
+    return propose({ kind: 'Return', detail: 'Return to sender' });
+
+  const localTopic = classify(input);
+  const topic = localTopic !== 'unknown' ? localTopic : opts?.llmTopic || 'unknown';
   if (topic === 'human') return handoff('Customer asked for help');
-  if (
-    /prepaid|pre-paid|pay online|pay (?:via|by) upi|ऑनलाइन|प्रीपेड|முன்பணம்/.test(t) ||
-    topic === 'prepaid'
-  ) {
-    if (/no prepaid|not prepaid|don['’]?t|nahi|नहीं|வேண்டாம்/.test(t)) {
+
+  const wantsPrepaid =
+    /prepaid|pre-paid|pay online|online pay|upi link|pay (?:via|by) upi|ऑनलाइन भुगतान|ऑनलाइन पे|प्रीपेड|ஆன்லைனில் செலுத்|முன்பணம்/.test(
+      t,
+    ) || topic === 'prepaid';
+  if (wantsPrepaid) {
+    const rejectsPrepaid =
+      /no prepaid|not prepaid|prepaid nahi|online nahi|no online|don['’]?t want (?:prepaid|online)|प्रीपेड नहीं|ऑनलाइन नहीं|முன்பணம் வேண்டாம்/.test(
+        t,
+      );
+    if (rejectsPrepaid) {
       withdraw(s, at);
       reply('clarify');
       return;
     }
-    return propose({ kind: 'Prepaid', detail: 'Request prepaid conversion' });
+    return propose({ kind: 'Prepaid', detail: 'Switch to prepaid online payment' });
   }
+
   const old = s.draft || s.pending;
-  const pin = t.match(/(?:^|\D)(\d{6})(?!\d)/)?.[1];
-  const addr =
-    /\b(?:address|street|road|apartment|flat|plot|nagar|sector|lane|gali|pincode|pin code)\b|पता|मकान|गली|முகவரி|தெரு/.test(
-      t,
-    ) || topic === 'address';
-  const marker =
+  const addrInfo = extractAddress(input);
+  const hasExplicitLandmark =
     /\b(?:near|opposite|beside|landmark|next to|paas|samne)\b|के पास|सामने|அருகில்|எதிரில்/.test(t);
-  if ((when.day || when.slot || when.unclear || when.invalid) && (pin || addr || marker)) {
+
+  if ((when.day || when.slot || when.unclear || when.invalid) && (addrInfo.pin || addrInfo.badPin || addrInfo.hasAddressSignal)) {
     withdraw(s, at);
     reply('clarify');
     return;
   }
+
   if (
     when.day ||
     when.slot ||
@@ -224,7 +261,7 @@ export function turn(s: Shipment, raw: string, policy: Policy, at: number) {
     withdraw(s, at);
     if (when.invalid) {
       s.pending = { kind: 'Reschedule' };
-      reply('day');
+      reply(when.sunday ? 'sunday' : 'day');
       return;
     }
     const day = when.day || previous?.day;
@@ -248,13 +285,15 @@ export function turn(s: Shipment, raw: string, policy: Policy, at: number) {
     }
     return propose({ kind: 'Reschedule', day, slot, detail: day + ' · ' + slot + ' IST' });
   }
+
   if (
-    (marker || topic === 'landmark' || (s.reason === 'Missing landmark' && !s.draft)) &&
-    !pin &&
-    !addr &&
+    (hasExplicitLandmark || topic === 'landmark' || (s.reason === 'Missing landmark' && !s.draft)) &&
+    !addrInfo.pin &&
+    !addrInfo.badPin &&
+    !addrInfo.street &&
     old?.kind !== 'Address'
   ) {
-    const name = input.replace(/^(?:the |my )?landmark\s*(?:is|:)?\s*/i, '').trim();
+    const name = (addrInfo.landmark || input.replace(/^(?:the |my )?landmark\s*(?:is|:)?\s*/i, '')).trim();
     withdraw(s, at);
     if (yes(t) || no(t) || name.length < 4 || name.split(/\s+/).length < 2 || name.includes('?')) {
       reply('Missing landmark');
@@ -262,49 +301,81 @@ export function turn(s: Shipment, raw: string, policy: Policy, at: number) {
     }
     return propose({ kind: 'Landmark', detail: name, landmark: name });
   }
-  if (pin || addr || old?.kind === 'Address' || (s.reason === 'Wrong address' && !s.draft)) {
+
+  if (
+    addrInfo.pin ||
+    addrInfo.badPin ||
+    addrInfo.hasAddressSignal ||
+    topic === 'address' ||
+    old?.kind === 'Address' ||
+    (s.reason === 'Wrong address' && !s.draft)
+  ) {
     if (yes(t) || no(t)) {
       withdraw(s, at);
       reply('Wrong address');
       return;
     }
     const previous = old?.kind === 'Address' ? old : undefined;
-    const code = pin || (/\b\d{4,}\b/.test(t) ? undefined : previous?.pin);
-    const candidate = input
-      .replace(/\b\d{6}\b/g, '')
-      .replace(/(?:\b(?:new address|my address|address|pin code|pincode|pin|is)\b|:)\s*/gi, ' ')
-      .replace(/^[\s,.-]+|[\s,.-]+$/g, '')
-      .trim();
-    const street =
-      candidate.length >= 5 &&
-      /\p{L}/u.test(candidate) &&
-      /\d/.test(candidate) &&
-      !candidate.includes('?') &&
-      !/\b\d{5,}\b/.test(candidate)
-        ? candidate
-        : previous?.street;
+    const street = addrInfo.street || previous?.street;
+    const landmark = addrInfo.landmark || previous?.landmark;
+    const code = addrInfo.pin || (addrInfo.badPin ? undefined : previous?.pin);
+
     withdraw(s, at);
-    s.pending = { kind: 'Address', street, pin: code };
+    s.pending = { kind: 'Address', street, landmark, pin: code };
+
     if (!code || !/^[1-9]\d{5}$/.test(code)) {
       delete s.pending.pin;
+      log(
+        s,
+        at,
+        'PIN check failed',
+        addrInfo.badPin ? `Invalid PIN format: ${addrInfo.badPin}` : 'Missing 6-digit PIN',
+      );
       reply('pin');
       return;
     }
-    if (!pinTable[s.city]?.includes(code)) {
+
+    const verdict = opts?.pinVerdict?.pincode === code ? opts.pinVerdict : undefined;
+    if (verdict) {
+      if (!verdict.valid || !verdict.serviceable) {
+        delete s.pending.pin;
+        log(
+          s,
+          at,
+          'PIN check failed',
+          verdict.source === 'tms'
+            ? `TMS rejected ${code} (valid=${verdict.valid}, serviceable=${verdict.serviceable})`
+            : `Outside coverage for ${s.city}`,
+        );
+        reply(verdict.valid ? 'unsupported' : 'pin');
+        return;
+      }
+      log(s, at, 'PIN verified', `${code} · ${verdict.source === 'tms' ? 'TMS serviceable' : s.city}`);
+    } else if (pinTable[s.city] && !pinTable[s.city].includes(code)) {
       delete s.pending.pin;
-      log(s, at, 'PIN check failed', 'Outside demo coverage for ' + s.city);
+      log(s, at, 'PIN check failed', 'Outside local coverage for ' + s.city);
       reply('unsupported');
       return;
+    } else {
+      log(s, at, 'PIN matched', `${code} · ${s.city}`);
     }
+
     if (!street) {
       reply('street');
       return;
     }
-    log(s, at, 'PIN matched', 'Simulator zone · ' + s.city);
-    return propose({ kind: 'Address', pin: code, street, detail: street + ', ' + code });
+    const detailParts = [street, landmark ? 'near ' + landmark : '', code].filter(Boolean);
+    return propose({
+      kind: 'Address',
+      pin: code,
+      street,
+      landmark,
+      detail: detailParts.join(', '),
+    });
   }
+
   if (yes(t) && !old) {
-    reply('Unreachable');
+    reply(s.reason === 'Future delivery' ? 'Future delivery' : 'Unreachable');
     return;
   }
   withdraw(s, at);

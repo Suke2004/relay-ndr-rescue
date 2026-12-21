@@ -190,10 +190,6 @@ test('Evaluation paths, tenant boundary, duplicate AWB, simultaneous confirmatio
     (await post('operator', { id: r.conversation_id, action: 'toggle' }, other)).status,
     404,
   );
-  assert.equal(
-    (await post('eval/conversations', { awb: 'unknown', tms_api_key: 'external-value' })).status,
-    503,
-  );
   assert.equal((await post('eval/conversations', {}, key, 'false')).status, 404);
 });
 test('Thirty calls per rolling minute per workspace', async () => {
@@ -261,9 +257,9 @@ test('A rejected day clears consent in every supported language', () => {
     const s = conversation(0, 'Tomorrow evening', correction, 'yes');
     assert.ok(!s.draft && !s.signed, correction);
   }
-  const again = conversation(0, 'Tomorrow evening', 'not tomorrow', 'Friday morning', 'yes');
+  const again = conversation(0, 'Tomorrow evening', 'not tomorrow', 'Wednesday morning', 'yes');
   assert.equal(again.signed, 2);
-  assert.equal(again.draft.day, '2026-12-25');
+  assert.equal(again.draft.day, '2026-12-23');
 });
 test('A slot correction stays usable, and a rejected time cannot be reused', () => {
   for (const correction of [
@@ -335,5 +331,5 @@ test('Quick replies never reintroduce a rejected date or overwrite the selected 
     assert.equal(s.draft.day, '2026-12-23', t);
     assert.match(s.draft.slot, /Evening/);
   }
-  assert.deepEqual(suggested(conversation(0, 'Friday')), ['Morning', 'Afternoon', 'Evening']);
+  assert.deepEqual(suggested(conversation(0, 'Wednesday')), ['Morning', 'Afternoon', 'Evening']);
 });

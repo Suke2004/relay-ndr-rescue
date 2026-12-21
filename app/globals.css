@@ -1875,3 +1875,109 @@ summary {
 .lab .drilllist .note {
   margin-top: 4px;
 }
+
+/* Production TMS + Relay Intelligence additions */
+.sim.live span {
+  background: #08765d;
+  box-shadow: 0 0 0 3px #08765d24;
+}
+.priority {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 650;
+  vertical-align: middle;
+}
+.priority.critical {
+  background: #fee4e2;
+  color: #b42318;
+}
+.priority.high {
+  background: #fef0c7;
+  color: #b54708;
+}
+.sourceTag {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 650;
+  background: #eaefec;
+  color: #465450;
+}
+.sourceTag.live {
+  background: #d8f3e9;
+  color: #08765d;
+}
+.sortBtn {
+  margin-left: auto;
+  font-size: 0.76rem;
+  color: var(--muted);
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+.riskBox {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  background: #fffaeb;
+  border: 1px solid #fedf89;
+  color: #93370d;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  margin: 12px 0;
+}
+.detailActions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+}
+.voiceStatus {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.78rem;
+  color: #08765d;
+  background: #eef8f4;
+  border: 1px solid #c6e9dc;
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+.labstack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.span2 {
+  grid-column: 1 / -1;
+}
+.calcGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  margin-top: 14px;
+}
+.sliderField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.86rem;
+}
+.sliderField span {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+}
+.sliderField b {
+  color: var(--fg);
+}
+.sliderField input[type='range'] {
+  accent-color: var(--accent);
+}

@@ -24,9 +24,14 @@ function load(dir, path = '') {
   }
 }
 load(root);
+
 const db = localStore(process.env.DB_PATH || './data/relay.sqlite');
 const stopReminders = startReminders(db);
-const env = { DB: db, ENABLE_EVAL_API: process.env.ENABLE_EVAL_API ?? 'true' };
+const env = {
+  DB: db,
+  ENABLE_EVAL_API: process.env.ENABLE_EVAL_API ?? 'true',
+};
+
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://local.invalid');
@@ -41,7 +46,7 @@ const server = createServer(async (req, res) => {
       let size = 0;
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > 24000) {
+        if (size > 48000) {
           res.writeHead(413);
           res.end();
           return;
@@ -74,9 +79,13 @@ const server = createServer(async (req, res) => {
     res.end('Unable to complete request.');
   }
 });
-const host = process.env.HOST || '127.0.0.1';
-server.listen(Number(process.env.PORT || 3000), host, () =>
-  console.log('Relay simulator listening at http://' + host + ':' + server.address().port),
+
+const host = process.env.HOST || '0.0.0.0';
+const port = Number(process.env.PORT || 3000);
+server.listen(port, host, () =>
+  console.log(
+    `Relay NDR Rescue listening at http://${host}:${server.address().port} (eval=${env.ENABLE_EVAL_API})`,
+  ),
 );
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.on(signal, () =>

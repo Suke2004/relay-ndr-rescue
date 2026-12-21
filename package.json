@@ -1,10 +1,10 @@
 {
-  "name": "relay-ndr-portable",
+  "name": "relay-ndr-rescue",
   "private": true,
   "type": "module",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "engines": {
-    "node": ">=24"
+    "node": ">=22"
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",

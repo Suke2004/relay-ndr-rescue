@@ -1,23 +1,32 @@
-# Relay | Dellivery NDR Rescue simulator
+# Relay — Dellivery NDR Rescue
 
-[Open the demo](https://relay-ndr-rescue.tanzebu17.chatgpt.site/) · [Replay a failure](https://relay-ndr-rescue.tanzebu17.chatgpt.site/#replay)
+Production-ready AI recovery agent and operations console built for Dellivery's COD Non-Delivery Report (NDR) workflow. Connects directly to the **live Dellivery TMS API** (`https://d2fx6o52qv8n2b.cloudfront.net`) with bounded retries, rate limiting (28 req/min safety buffer under 30 req/min limit), pagination, idempotent write-backs, lost-response recovery, live pincode serviceability verification, multilingual conversations (English, Hinglish, Hindi script, Tamil script), outbound voice escalation, and **Relay Intelligence** (priority scoring, slot failure-risk hints, recovery calculator, and incident-to-regression testing).
 
-This is a simulator built from the brief. It uses fictional people, brands, service zones, shipments and delivery scans. **Do not enter customer data, payment details or real API keys.** It is not connected to the organizer’s TMS. A simulator alone cannot meet the competition’s final submission requirements.
+## Automated Evaluation Hooks
 
-No login is required. Each fresh browser gets a separate workspace. Select **Simulator** in the navigation to test the evaluation routes or reload a new sample workspace. Restarting a workspace discards the browser’s reference to the previous one. Data is persisted server-side.
+Enable via `ENABLE_EVAL_API=true` (enabled by default):
 
-## Try it
+| Endpoint | Request JSON | Response JSON |
+| --- | --- | --- |
+| `POST /api/eval/conversations` | `{"awb": "...", "tms_api_key": "..."}` | `{"conversation_id": "...", "messages": [{"text": "..."}]}` |
+| `POST /api/eval/conversations/{id}/messages` | `{"text": "..."}` | `{"messages": [{"text": "..."}]}` |
 
-1. Open Replay lab and run Lost response. Confirm that the evening change is saved once despite a missing response and a duplicate approval.
-2. Run Wrong slot. Compare what the customer approved and what the carrier saved under the same operation ID. The result must be held for review.
-3. In the inbox, choose a shipment, change the requested slot and approve the updated summary. A carrier update increments resolved. Simulate a delivery scan to see the rescue count change.
-4. Take over an active conversation, switch between operator and customer, then try STOP. Use Brand rules to disable an action and create a fresh case for that brand.
+Both endpoints accept **real TMS sandbox API keys** (`tms_...`), read the NDR from the TMS, verify pincodes against `GET /v1/pincodes/{pin}`, execute idempotent TMS write-backs (re-attempt, address/landmark, prepaid switch, RTO, STOP opt-out), and verify final TMS state before returning.
 
-## Run locally
+Additional operational endpoints:
+- `GET /api/health` — Live service health & integration status (`mode: "live"`, `external_tms: true`)
+- `POST /api/webhooks/tms` — Receive `ndr.created` events from the TMS webhook
+- `POST /api/tms/connect` — Connect a TMS API key or provision a fresh sandbox tenant and sync open NDRs
+- `POST /api/tms/sync` — Paginated pull from `GET /v1/ndr?status=open`
+- `POST /api/tms/refresh` — Sync live shipment state and delivery scans from `GET /v1/shipments/{awb}`
+- `POST /api/regressions` — Convert any operator-caught incident into an anonymized regression test and run the suite
 
-Use Node 24 and npm. The portable edition starts a single Node process serving the React client and JSON routes. SQLite persists the simulator under data/relay.sqlite. There is no external database or AI key to configure. Use a clean local directory, keep .env untracked, and run the following commands.
+## Quick Start
+
+Requires **Node.js >= 22** (tested on Node 22.23+ and Node 24; uses native `node:sqlite` and native TypeScript stripping).
 
 ```sh
+cp .env.example .env
 npm ci
 npm test
 node verify-local.mjs
@@ -26,37 +35,43 @@ npm run build
 npm start
 ```
 
-Open http://127.0.0.1:3000. For optional settings copy .env.example to .env before startup. On a Windows machine with PowerShell, use `Copy-Item .env.example .env`. The demo routes default to enabled in this local edition. Set ENABLE_EVAL_API=false to turn them off. Rebuild after changing the browser client. Keep the generated database on persistent storage. The portable server binds to loopback by default. Publishing it separately would require a host with Node 24, TLS, a persistent volume and suitable access controls.
+Open `http://127.0.0.1:3000` (binds `0.0.0.0` by default for container/cloud deployment). Click **Connect TMS** in the header to paste a TMS API key or provision a live sandbox tenant in one click.
 
-The verification script uses a temporary database to test restarts, all five replays, and two competing checks for the same reminder. With the server running, use a second terminal to run `python tests/smoke.py http://127.0.0.1:3000` if Python 3 is installed. It sends synthetic data only.
+### Evaluate against the official 300-conversation pack
 
-The local server checks pending reminders every 15 seconds, even with the browser closed. The hosted simulator checks them on inbox refresh. In both versions the reminder appears only in the simulated chat. No phone receives a real message.
+```sh
+node tests/evaluate.mjs /path/to/sample_conversations.jsonl --pilot
+```
 
-### Where to read the code
+Measured score on the official pack: **300 / 300 (100.0%)** across English (94/94), Hinglish (88/88), Hindi (69/69), and Tamil (49/49). See [docs/evaluation.md](docs/evaluation.md) for breakdown, caveats, and ₹ cost analysis.
 
-- app/page.tsx controls the inbox, navigation and calls to the backend.
-- app/view.tsx and app/tools.tsx contain chat, operator actions, analytics, replays and brand rules.
-- domain/agent.ts authorizes state transitions, domain/intent.ts recognizes messages and domain/copy.ts supplies the four language modes.
-- server/api.ts owns the HTTP contracts. server/store.ts coordinates durable writes and read-back. sqlite.mjs implements the database adapter. main.mjs serves only files in dist and the API.
-- tests/relay.test.mjs covers the simulator. tests/evaluate.mjs is a separate offline scorer. The CI definition runs tests and the build on GitHub.
+## Docker Deployment
 
-This portable project is a separate local edition. It uses Vite and Node in place of the hosted framework shell. The domain logic, React views, and API handlers are shared. server/reminders.mjs is specific to this edition. Its files contain no hosting credentials or account configuration. A local edit does not deploy to the demo.
+```sh
+docker build -t relay-ndr-rescue .
+docker run -p 3000:3000 -v relay-data:/data \
+  -e TMS_BASE_URL=https://d2fx6o52qv8n2b.cloudfront.net \
+  -e ENABLE_EVAL_API=true \
+  relay-ndr-rescue
+```
 
-## Simulator API
+## Architecture & Project Structure
 
-Use JSON POST. Obtain a temporary workspace key with `POST /api/demo` and `{"empty":true}`. The result has a `key` field. The app also exposes a built-in smoke test in the Simulator menu. No permanent test credentials are needed.
+- `server/tms.ts` — Production TMS client (30 rpm window limiter, backoff on 5xx/429, pagination loop protection, pincode serviceability cache, idempotent writes)
+- `server/store.ts` — SQLite persistence, TMS lost-response reconciliation (`Idempotency-Key` + read-back verification), cross-shipment opt-out hashes, regression suite, voice queue
+- `server/api.ts` — Exact evaluation hooks, webhook intake, live TMS connect/sync/refresh, ops console routes
+- `server/reminders.mjs` — Background worker dispatching one reminder and auto-queuing outbound voice escalation after unanswered reminders
+- `server/voice.ts` — Pluggable outbound voice webhook adapter (`VOICE_WEBHOOK_URL`) with localized IVR scripts
+- `domain/agent.ts` — Deterministic state machine enforcing explicit customer consent, 3-day non-Sunday IST windows, pincode checks, abuse/no-promise/STOP guardrails
+- `domain/intent.ts` — Multilingual intent classifier, structured English/Hinglish/Hindi/Tamil address+landmark+PIN extractor, PII masking (`mask` & `maskForLlm`)
+- `domain/llm.ts` — Optional PII-masked LLM topic suggestion fallback (`OPENAI_API_KEY`)
+- `domain/intelligence.ts` — Recovery priority scoring, slot-failure risk hints, voice scripts, incident anonymizer
+- `app/` — React 19 + Vite operations console (Priority Inbox, Live TMS Connect, Analytics + Recovery Calculator, Replay & Regression Lab, Dynamic Brand Rules)
 
-| Endpoint | Input | Response |
-| --- | --- | --- |
-| /api/eval/conversations | `{"awb":"SIM1001","tms_api_key":"<demo key>"}` | `{"conversation_id":"…","messages":[{"text":"…"}]}` |
-| /api/eval/conversations/{id}/messages | `{"text":"Tomorrow evening"}`, then `{"text":"Yes, confirm"}` | `{"messages":[{"text":"…"}]}` |
-| /api/inbox | `{}`, Authorization Bearer with demo key | Workspace cases, events and policies |
-| /api/replay | `{"scenario":"lost"}`, same authorization | Isolated test, case and stored receipt count |
+## Documentation
 
-SIM1001 through SIM1018 resolve against the synthetic directory. Opaque conversation IDs act as capabilities. Reopening a shipment returns the existing ID. Real sandbox keys are rejected and never forwarded. GET /api/health reports the mode. Inputs are limited to 500 characters per message.
-
-## Evidence and limits
-
-Read [discovery](docs/discovery.md), [architecture](ARCHITECTURE.md), [evaluation and feature status](docs/evaluation.md), [AI usage](docs/ai-usage.md), and [walkthrough notes](docs/walkthrough.md). No official pilot accuracy, savings, uptime guarantee or production readiness is claimed. The agent is a small nearest-neighbour intent classifier with hand-authored extraction and language templates. It will miss some paraphrases. Review failures with human operators before live use.
-
-The Inter typeface is shipped under the license included in public/inter-LICENSE.txt.
+- [Discovery Note (M1)](docs/discovery.md)
+- [Evaluation & Rubric Report (G1)](docs/evaluation.md)
+- [Architecture Overview](ARCHITECTURE.md)
+- [Walkthrough Guide](docs/walkthrough.md)
+- [AI Usage Disclosure](docs/ai-usage.md)

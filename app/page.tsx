@@ -11,6 +11,7 @@ import {
   LoaderCircle,
   RefreshCw,
   AlertCircle,
+  PlugZap,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -23,14 +24,15 @@ import {
   finished,
 } from '../domain/model';
 import { join, Stats, Queue, Conversation, Details, Modal, Select } from './view';
-import { Lab, Settings, Analytics, ApiInfo } from './tools';
+import { Lab, Settings, Analytics, ApiInfo, RegressionModal } from './tools';
+
 const nav: [string, string, LucideIcon][] = [
   ['Inbox', 'Rescue inbox', Inbox],
   ['Analytics', 'Analytics', ChartNoAxesCombined],
-  ['Replay lab', 'Replay lab', FlaskConical],
+  ['Replay lab', 'Replay & regression lab', FlaskConical],
   ['Brand rules', 'Brand rules', SlidersHorizontal],
 ];
-const sessionKey = 'relay-space-v1';
+const sessionKey = 'relay-space-v2';
 async function request(url: string, body: object = {}, key = '') {
   const res = await fetch('/api/' + url, {
     method: 'POST',
@@ -39,7 +41,7 @@ async function request(url: string, body: object = {}, key = '') {
     cache: 'no-store',
   });
   if (!res.headers.get('content-type')?.includes('application/json'))
-    throw new Error('The server did not return a workspace. Please try again.');
+    throw new Error('The server did not return JSON. Please try again.');
   const result = (await res.json()) as Workspace & { error?: string; key: string; s: Shipment };
   if (!res.ok) {
     if (res.status === 401) localStorage.removeItem(sessionKey);
@@ -59,7 +61,7 @@ export default function Home() {
     [generation, renew] = useState(0);
   const [reason, choose] = useState('Unreachable'),
     [lang, language] = useState('English'),
-    [brand, company] = useState('Northstar');
+    [brand, company] = useState<string>('Wakefit');
   const serial = useRef(0),
     token = useRef(''),
     lock = useRef(false);
@@ -130,6 +132,18 @@ export default function Home() {
   }
   const operator = (action: string) =>
     act(async () => patch((await call('operator', { id: selected, action })).s));
+  const refreshShipment = () =>
+    act(async () => patch((await call('tms/refresh', { id: selected })).s));
+  const connectTms = async (opts: { api_key?: string; base_url?: string; create_sandbox?: boolean }) => {
+    const res = await request('tms/connect', opts);
+    token.current = res.key;
+    localStorage.setItem(sessionKey, res.key);
+    await refresh();
+  };
+  const syncTms = async () => {
+    await call('tms/sync', { per_page: 25, max_pages: 1, limit: 20 });
+    await refresh();
+  };
   const reset = () => {
     window.history.replaceState(null, '', window.location.pathname);
     localStorage.removeItem(sessionKey);
@@ -174,6 +188,13 @@ export default function Home() {
       focus(s.id);
       close();
     });
+  const createReg = async (payload: object) => {
+    await act(async () => {
+      await call('regressions', { action: 'create', ...payload });
+      close();
+      go(2);
+    });
+  };
   const navigate = (i: number) => {
     window.history.replaceState(null, '', i === 2 ? '#replay' : window.location.pathname);
     go(i);
@@ -189,6 +210,8 @@ export default function Home() {
       </button>
     </div>
   );
+  const modeLabel =
+    data?.tmsConnected ? (data.mode === 'sandbox' ? 'TMS sandbox' : 'TMS live') : 'Demo workspace';
   return (
     <>
       <header className="top">
@@ -206,15 +229,19 @@ export default function Home() {
             ))}
           </nav>
           <div className="utility">
-            <button className="sim" title="Simulator information" onClick={() => open('info')}>
+            <button
+              className={join('sim', data?.tmsConnected && 'live')}
+              title="TMS connection & API"
+              onClick={() => open('info')}
+            >
               <span />
-              Simulator
+              {modeLabel}
             </button>
             <span className="sep" />
             <button
               className="icon"
-              aria-label="Simulator API access"
-              title="Simulator API access"
+              aria-label="TMS API connection"
+              title="TMS API connection"
               onClick={() => open('info')}
             >
               <CodeXml />
@@ -235,10 +262,17 @@ export default function Home() {
           <h1>{nav[page][1]}</h1>
           {page === 0 && (
             <div className="actions">
-              <button className="outline" onClick={() => navigate(2)}>
-                <FlaskConical />
-                Replay a failure
-              </button>
+              {!data?.tmsConnected ? (
+                <button className="outline" onClick={() => open('info')}>
+                  <PlugZap />
+                  Connect TMS
+                </button>
+              ) : (
+                <button className="outline" disabled={busy} onClick={() => act(syncTms)}>
+                  <RefreshCw className={busy ? 'spin' : ''} />
+                  Sync NDRs
+                </button>
+              )}
               <button className="primary" disabled={!data} onClick={() => open('new')}>
                 <Plus />
                 New case
@@ -269,7 +303,7 @@ export default function Home() {
             ) : (
               <>
                 <LoaderCircle className="spin" />
-                Opening simulator…
+                Opening Relay workspace…
               </>
             )}
           </div>
@@ -295,10 +329,13 @@ export default function Home() {
                     busy={busy}
                     close={() => setMobile('chat')}
                     scan={() => operator('scan')}
+                    refreshTms={refreshShipment}
+                    triggerVoice={() => operator('voice')}
+                    createRegression={() => open('regression')}
                   />
                 </>
               ) : (
-                <div className="empty">Create a case to start.</div>
+                <div className="empty">Sync open NDRs from the TMS or create a case to start.</div>
               )}
             </div>
           </>
@@ -307,13 +344,22 @@ export default function Home() {
         ) : page === 2 ? (
           <Lab api={call} act={act} busy={busy} />
         ) : (
-          <Settings data={data.policies} save={save} busy={busy} />
+          <Settings
+            data={data.policies}
+            save={save}
+            busy={busy}
+            extraBrands={Array.from(new Set(data.cases.map((c) => c.brand)))}
+          />
         )}
       </main>
       {modal === 'new' && (
-        <Modal title="New simulator case" close={close}>
+        <Modal title={data?.tmsConnected ? 'Create NDR in TMS sandbox' : 'New demo case'} close={close}>
           {alert}
-          <p>Start a conversation with a fictional customer. Use sample details only.</p>
+          <p>
+            {data?.tmsConnected
+              ? 'Creates a real NDR via POST /v1/sandbox/ndr and starts the rescue conversation.'
+              : 'Starts a local case in this demo workspace. Connect a TMS key to write to the live sandbox.'}
+          </p>
           <Select label="Failure reason" value={reason} onChange={choose} options={reasons} />
           <div className="fieldgrid">
             <Select label="Language" value={lang} onChange={language} options={languages} />
@@ -329,7 +375,20 @@ export default function Home() {
           </div>
         </Modal>
       )}
-      {modal === 'info' && <ApiInfo token={token.current} close={close} reset={reset} api={call} />}
+      {modal === 'regression' && s && (
+        <RegressionModal s={s} close={close} submit={createReg} busy={busy} />
+      )}
+      {modal === 'info' && (
+        <ApiInfo
+          token={token.current}
+          mode={data?.mode || 'demo'}
+          tmsBaseUrl={data?.tmsBaseUrl || 'https://d2fx6o52qv8n2b.cloudfront.net'}
+          close={close}
+          reset={reset}
+          onConnectTms={connectTms}
+          onSyncTms={syncTms}
+        />
+      )}
     </>
   );
 }

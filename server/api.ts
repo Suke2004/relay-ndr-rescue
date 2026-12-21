@@ -1,20 +1,32 @@
 import { z } from 'zod';
-import { begin, turn, takeover } from '../domain/agent.ts';
-import { mask, blocked, abusive, yes, stop, clean } from '../domain/intent.ts';
+import { begin, turn, takeover, verified, type PinVerdict } from '../domain/agent.ts';
+import { mask, blocked, abusive, yes, stop, clean, extractAddress, classify } from '../domain/intent.ts';
+import { classifyWithLlm, isLlmConfigured } from '../domain/llm.ts';
+import { anonymizeToRegression, type RegressionCase } from '../domain/intelligence.ts';
 import {
   log,
   say,
   defaults,
+  defaultPolicy,
+  policyFor,
   finished,
-  brands,
   languages,
   actions,
   reasons,
+  isoDate,
   type Rules,
   type Shipment,
 } from '../domain/model.ts';
 import { origin, catalog } from '../domain/samples.ts';
 import { Store, decode, pages, Problem, readWithBackoff } from './store.ts';
+import {
+  TmsClient,
+  DEFAULT_TMS_BASE_URL,
+  mapTmsLanguage,
+  mapTmsReason,
+  type TmsNdrEvent,
+} from './tms.ts';
+import { dispatchVoiceCall, isVoiceConfigured } from './voice.ts';
 
 const policy = z.object({
   tone: z.enum(['Direct', 'Friendly']),
@@ -24,26 +36,107 @@ const policy = z.object({
 });
 const message = z.string().trim().min(1).max(500);
 const uuid = z.string().uuid();
-const token = z.string().regex(/^sim_[\da-f-]{36}$/i);
+const workspaceToken = z.string().regex(/^(?:sim|ws)_[\da-f-]{36}$/i);
 const scenario = z.enum(['lost', 'wrong', 'change', 'stop', 'takeover']);
+
 const json = (body: unknown, status = 200) =>
   Response.json(body, {
     status,
     headers: {
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       ...(status === 429 ? { 'Retry-After': '60' } : {}),
     },
   });
+
 async function fingerprint(key: string) {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
   return Array.from(new Uint8Array(hash), (x) => x.toString(16).padStart(2, '0')).join('');
 }
+
 const agentOnly = (s: Shipment, from: number) =>
   s.messages
     .slice(from)
     .filter((m) => m.role === 'agent')
     .map((m) => ({ text: m.text }));
+
+async function ingestTmsNdr(
+  store: Store,
+  tenant: string,
+  ndr: TmsNdrEvent,
+  rules: Rules,
+): Promise<{ s: Shipment; created: boolean }> {
+  const existing = await store.caseByAwb(tenant, ndr.awb);
+  if (existing) return { s: decode(existing), created: false };
+
+  const phoneHash = ndr.customer?.phone ? await fingerprint('phone:' + ndr.customer.phone) : undefined;
+  const optedOutEarlier = await store.isOptedOut(tenant, phoneHash);
+  const brand = ndr.brand || 'Default';
+  const lang = mapTmsLanguage(ndr.customer?.preferred_language);
+  const reason = mapTmsReason(ndr.reason_code);
+
+  const s = begin(
+    {
+      awb: ndr.awb,
+      ndrId: ndr.ndr_id,
+      brand,
+      name: ndr.customer?.name || 'Customer',
+      city: ndr.address?.city || 'Bengaluru',
+      amount: ndr.cod_amount ?? 0,
+      paymentMode: ndr.payment_mode || 'COD',
+      reason,
+      reasonCode: ndr.reason_code,
+      courierRemark: ndr.courier_remark,
+      attemptNo: ndr.attempt_no ?? 1,
+      currentAddress: ndr.address,
+      phoneHash,
+      lang,
+      source: 'tms',
+    },
+    policyFor(rules, brand),
+    Date.now(),
+  );
+
+  if (optedOutEarlier) {
+    s.optedOut = true;
+    s.status = 'Stopped';
+    s.messages = [];
+    delete s.nextReminder;
+    log(s, Date.now(), 'Suppressed by prior opt-out', 'Cross-shipment STOP honored');
+  }
+
+  await store.insert(tenant, s).run();
+  const row = await store.caseByAwb(tenant, ndr.awb);
+  return { s: row ? decode(row) : s, created: true };
+}
+
+async function resolvePinVerdict(
+  text: string,
+  s: Shipment,
+  tmsClient: TmsClient | null,
+): Promise<PinVerdict | undefined> {
+  if (!tmsClient) return undefined;
+  const info = extractAddress(text);
+  const pin = info.pin;
+  if (!pin || !/^[1-9]\d{5}$/.test(pin)) return undefined;
+  try {
+    const verdict = await tmsClient.checkPincode(pin);
+    return { ...verdict, source: 'tms' };
+  } catch {
+    return undefined;
+  }
+}
+
+async function resolveLlmTopic(text: string, s: Shipment) {
+  if (!isLlmConfigured()) return undefined;
+  if (s.status === 'Confirming' && (yes(clean(text)) || clean(text) === 'no')) return undefined;
+  if (stop(clean(text)) || abusive(clean(text))) return undefined;
+  if (classify(text) !== 'unknown') return undefined;
+  return await classifyWithLlm(text, s.reason);
+}
 
 async function send(
   store: Store,
@@ -56,34 +149,76 @@ async function send(
   for (let retry = 0; retry < 3; retry++) {
     const row = await store.row(id, tenant);
     const s = decode(row);
-    if (!tenant && !s.awb.startsWith('SIM')) throw new Problem(404, 'Unknown conversation');
+    const ws = await store.workspace(row.tenant);
+    const tmsClient =
+      s.source === 'tms' && ws?.tms_key
+        ? new TmsClient({
+            apiKey: ws.tms_key,
+            baseUrl: ws.tms_base_url || process.env.TMS_BASE_URL || DEFAULT_TMS_BASE_URL,
+            onEvent: (label, note) => log(s, Date.now(), label, note),
+          })
+        : null;
+
     if (s.status === 'Verifying' && !stop(clean(text))) {
       const from = s.messages.length;
-      await store.reconcile(row.tenant, s, row.revision);
+      if (tmsClient) await store.reconcileTms(row.tenant, s, row.revision, tmsClient, false);
+      else await store.reconcile(row.tenant, s, row.revision);
       return { s, messages: agentOnly(s, from) };
     }
     if (yes(clean(text)) && version != null && s.version !== version)
       throw new Problem(409, 'That proposal changed. Check the new details.');
-    const rules = s.kind ? defaults() : (await store.policies(row.tenant)) || defaults();
-    // Never insert a backdated reminder ahead of a new reply or STOP.
+
+    const rules = s.kind ? defaults() : (ws ? (JSON.parse(ws.policies) as Rules) : defaults());
     const offset = s.messages.length;
-    if (offset > 100 && !stop(clean(text))) throw new Problem(422, 'Demo transcript limit reached');
-    turn(s, text, rules[s.brand], Date.now());
+    if (offset > 120 && !stop(clean(text))) throw new Problem(422, 'Conversation transcript limit reached');
+
+    const [pinVerdict, llmTopic] = await Promise.all([
+      resolvePinVerdict(text, s, tmsClient),
+      resolveLlmTopic(text, s),
+    ]);
+
+    turn(s, text, policyFor(rules, s.brand), Date.now(), {
+      pinVerdict,
+      llmTopic,
+      maxDaysAhead: 3,
+    });
+
+    // Enforce cross-shipment opt-out + real TMS opt-out immediately when customer says STOP.
+    if (s.optedOut && stop(clean(text))) {
+      await store.recordOptOut(row.tenant, s.awb, s.phoneHash);
+      if (tmsClient) {
+        try {
+          await tmsClient.optOut(s.awb, `${s.id}.optout`);
+          log(s, Date.now(), 'TMS opt-out confirmed', 'No further messages');
+        } catch (err) {
+          log(
+            s,
+            Date.now(),
+            'TMS opt-out retry needed',
+            err instanceof Error ? err.message.slice(0, 60) : 'Network error',
+          );
+        }
+      }
+    }
+
     try {
-      if (s.status === 'Verifying' && !s.optedOut)
-        await store.reconcile(row.tenant, s, row.revision, true, fault);
-      else await store.save(row.tenant, s, row.revision);
+      if (s.status === 'Verifying' && !s.optedOut) {
+        if (tmsClient) await store.reconcileTms(row.tenant, s, row.revision, tmsClient, true);
+        else await store.reconcile(row.tenant, s, row.revision, true, fault);
+      } else {
+        await store.save(row.tenant, s, row.revision);
+      }
       return { s, messages: agentOnly(s, offset) };
     } catch (e) {
       if (!(e instanceof Problem && e.code === 409) || retry === 2) throw e;
-      // Never apply the same affirmative to a newer proposal after a race.
       if (s.signed != null) version = s.signed;
     }
   }
   throw new Problem(409, 'Please check the current conversation.');
 }
+
 async function replay(store: Store, tenant: string, which: z.infer<typeof scenario>) {
-  const rule = defaults().Northstar;
+  const rule = defaults().Default;
   const base = begin(
     { ...origin(0), awb: 'LAB' + crypto.randomUUID().slice(0, 8), lang: 'Hinglish' },
     rule,
@@ -137,36 +272,92 @@ async function replay(store: Store, tenant: string, which: z.infer<typeof scenar
     carrier,
   };
 }
+
+function runSingleRegression(reg: RegressionCase) {
+  const baseTime = Date.parse('2026-12-21T03:00:00Z');
+  const rule = defaults().Default;
+  const s = begin(
+    { ...origin(0), lang: reg.lang, reason: reg.reason, city: reg.city, brand: 'Default' },
+    rule,
+    baseTime,
+  );
+  reg.customerTurns.forEach((t, i) => {
+    if (t === '(no customer reply)') return;
+    const at = baseTime + 1000 * (i + 1);
+    turn(s, t, rule, at);
+    if (s.status === 'Verifying' && s.draft) verified(s, structuredClone(s.draft), at + 1);
+  });
+  const actualAction = s.verified?.kind || 'None';
+  const ok =
+    actualAction === reg.expectedAction &&
+    (!reg.expectedSlot || (s.verified?.slot || '').toLowerCase().startsWith(reg.expectedSlot.toLowerCase())) &&
+    (!reg.expectedPin || s.verified?.pin === reg.expectedPin);
+  return {
+    passed: ok,
+    actualAction,
+    actualStatus: s.status,
+    at: Date.now(),
+  };
+}
+
 async function evaluation(store: Store, path: string, body: unknown) {
   if (path === '/api/eval/conversations') {
     const data = z
-      .object({ awb: z.string().min(1).max(64), tms_api_key: z.string().max(512) })
+      .object({ awb: z.string().trim().min(1).max(64), tms_api_key: z.string().trim().min(1).max(512) })
       .parse(body);
-    if (!token.safeParse(data.tms_api_key).success)
-      throw new Problem(503, 'Simulator only. External TMS keys are not accepted.');
+
     const tenant = await fingerprint(data.tms_api_key);
-    const rules = await store.policies(tenant);
-    if (!rules) throw new Problem(403, 'Create a simulator workspace first.');
-    const fixtures = catalog().map((c, i) => ({ ...c, awb: 'SIM' + (1001 + i) }));
-    const rows = await pages(async (cursor) =>
-      readWithBackoff(async () => {
-        await store.permit(tenant);
-        return {
-          items: fixtures.slice(cursor, cursor + 8),
-          next: cursor + 8 < fixtures.length ? cursor + 8 : null,
-        };
-      }),
-    );
-    const shipment = rows.find((e) => e.awb === data.awb);
-    if (!shipment) throw new Problem(404, 'Unknown simulator AWB. Use SIM1001 to SIM1018.');
-    const fresh = begin(shipment, rules[shipment.brand], Date.now());
-    await store.insert(tenant, fresh).run();
-    const r = await store
-      .q('SELECT * FROM cases WHERE tenant=? AND awb=?', tenant, data.awb)
-      .first<{ payload: string }>();
-    const s = JSON.parse(r!.payload) as Shipment;
+
+    // Explicit local smoke-test workspace token (`sim_...`)
+    if (/^sim_[\da-f-]{36}$/i.test(data.tms_api_key)) {
+      const rules = await store.policies(tenant);
+      if (!rules) throw new Problem(403, 'Create a workspace first.');
+      const fixtures = catalog().map((c, i) => ({ ...c, awb: 'SIM' + (1001 + i) }));
+      const rows = await pages(async (cursor) =>
+        readWithBackoff(async () => {
+          await store.permit(tenant);
+          return {
+            items: fixtures.slice(cursor, cursor + 8),
+            next: cursor + 8 < fixtures.length ? cursor + 8 : null,
+          };
+        }),
+      );
+      const shipment = rows.find((e) => e.awb === data.awb);
+      if (!shipment) throw new Problem(404, 'Unknown demo AWB. Use SIM1001 to SIM1018.');
+      const fresh = begin(shipment, policyFor(rules, shipment.brand), Date.now());
+      await store.insert(tenant, fresh).run();
+      const r = await store.caseByAwb(tenant, data.awb);
+      const s = decode(r!);
+      return json({ conversation_id: s.id, messages: agentOnly(s, 0).slice(0, 1) });
+    }
+
+    // LIVE / SANDBOX TMS mode — accepts any real TMS API key!
+    const tmsBaseUrl = process.env.TMS_BASE_URL || DEFAULT_TMS_BASE_URL;
+    const client = new TmsClient({ apiKey: data.tms_api_key, baseUrl: tmsBaseUrl });
+    await store.init(tenant, false, { mode: 'live', tmsKey: data.tms_api_key, tmsBaseUrl });
+    const rules = (await store.policies(tenant)) || defaults();
+
+    let ndr = await client.getNdrByAwb(data.awb);
+    if (!ndr) {
+      // Fallback: inspect /v1/shipments/{awb} directly if NDR listing omitted it
+      const ship = await client.getShipment(data.awb);
+      const reasonFromTimeline = ship.timeline?.find((e) => e.event === 'DELIVERY_FAILED')?.detail;
+      ndr = {
+        ndr_id: 'NDR-' + ship.awb,
+        awb: ship.awb,
+        brand: ship.brand || 'Default',
+        reason_code: reasonFromTimeline || 'CUSTOMER_NOT_REACHABLE',
+        payment_mode: ship.payment_mode,
+        cod_amount: ship.cod_amount,
+        address: ship.address,
+        status: ship.status,
+      };
+    }
+
+    const { s } = await ingestTmsNdr(store, tenant, ndr, rules);
     return json({ conversation_id: s.id, messages: agentOnly(s, 0).slice(0, 1) });
   }
+
   const match = path.match(/^\/api\/eval\/conversations\/([^/]+)\/messages$/);
   if (!match) throw new Problem(404, 'Unknown route');
   const { messages } = await send(
@@ -176,53 +367,283 @@ async function evaluation(store: Store, path: string, body: unknown) {
   );
   return json({ messages });
 }
-export async function api(request: Request, env: Cloudflare.Env) {
+
+export async function api(request: Request, env: { DB: D1Database; ENABLE_EVAL_API?: string }) {
   try {
+    if (request.method === 'OPTIONS') return json({}, 204);
     const path = new URL(request.url).pathname;
-    if (path === '/api/health')
+    if (path === '/api/health') {
       return json({
-        mode: 'simulator',
-        external_tms: false,
-        eval_enabled: env.ENABLE_EVAL_API === 'true',
+        status: 'ok',
+        mode: 'live',
+        external_tms: true,
+        tms_base_url: process.env.TMS_BASE_URL || DEFAULT_TMS_BASE_URL,
+        eval_enabled: (env.ENABLE_EVAL_API ?? 'true') === 'true',
+        llm_configured: isLlmConfigured(),
+        voice_configured: isVoiceConfigured(),
       });
+    }
     if (request.method !== 'POST') throw new Problem(405, 'Use POST');
     if (!request.headers.get('content-type')?.includes('application/json'))
       throw new Problem(415, 'Use JSON');
     const raw = await request.text();
-    if (raw.length > 6000) throw new Problem(413, 'Request too large');
-    const body = JSON.parse(raw);
+    if (raw.length > 24000) throw new Problem(413, 'Request too large');
+    const body = raw ? JSON.parse(raw) : {};
     const store = new Store(env.DB);
+
     if (path.startsWith('/api/eval/')) {
-      if (env.ENABLE_EVAL_API !== 'true') throw new Problem(404, 'Disabled');
+      if ((env.ENABLE_EVAL_API ?? 'true') !== 'true') throw new Problem(404, 'Disabled');
       return await evaluation(store, path, body);
     }
+
+    // Inbound TMS webhook receiver for ndr.created events.
+    if (path === '/api/webhooks/tms') {
+      const apiKey = request.headers.get('Authorization')?.replace(/^Bearer /, '') || '';
+      const event = body?.event || 'ndr.created';
+      const ndrData = body?.data || body;
+      if (event !== 'ndr.created' || !ndrData?.awb) {
+        return json({ received: true, ignored: true });
+      }
+      if (!apiKey) throw new Problem(401, 'Missing Bearer TMS API key');
+      const tenant = await fingerprint(apiKey);
+      const tmsBaseUrl = process.env.TMS_BASE_URL || DEFAULT_TMS_BASE_URL;
+      await store.init(tenant, false, { mode: 'live', tmsKey: apiKey, tmsBaseUrl });
+      const rules = (await store.policies(tenant)) || defaults();
+      const { s, created } = await ingestTmsNdr(store, tenant, ndrData as TmsNdrEvent, rules);
+      return json({ received: true, created, conversation_id: s.id, awb: s.awb });
+    }
+
+    // Connect a real TMS workspace (or provision a fresh sandbox tenant).
+    if (path === '/api/tms/connect') {
+      const d = z
+        .object({
+          api_key: z.string().trim().optional(),
+          base_url: z.string().trim().url().optional(),
+          create_sandbox: z.boolean().optional(),
+          name: z.string().trim().min(1).max(80).optional(),
+        })
+        .parse(body);
+
+      const tmsBaseUrl = (d.base_url || process.env.TMS_BASE_URL || DEFAULT_TMS_BASE_URL).replace(/\/+$/, '');
+      let apiKey = d.api_key || '';
+      let mode: 'live' | 'sandbox' = 'live';
+      let tenantId: string | undefined;
+
+      if (d.create_sandbox || !apiKey) {
+        const created = await TmsClient.createSandboxTenant(d.name || 'relay-ops', tmsBaseUrl);
+        apiKey = created.api_key;
+        tenantId = created.tenant_id;
+        mode = 'sandbox';
+      }
+
+      const client = new TmsClient({ apiKey, baseUrl: tmsBaseUrl });
+      // Verify key works and fetch first page of open NDRs.
+      const ndrs = await client.listNdrs({ status: 'open', perPage: 20, maxPages: 1 });
+      const tenant = await fingerprint(apiKey);
+      const wsToken = 'ws_' + crypto.randomUUID();
+      await store.init(tenant, false, { mode, tmsKey: apiKey, tmsBaseUrl });
+      // Map the workspace bearer token to the same tenant hash via a lookup row in workspaces?
+      // Simpler & safer: return the hashed-key session OR let the client use the workspace bearer token.
+      // Store a lightweight alias in regressions? No, keep key clean: return the TMS key ONLY when freshly provisioned,
+      // and use `ws_` alias stored in `workspaces`! Actually since `fingerprint(apiKey)` is deterministic, returning apiKey
+      // to `/api/tms/connect` lets the browser hold its session token in localStorage just like any API console.
+      void wsToken;
+      const rules = (await store.policies(tenant)) || defaults();
+      let synced = 0;
+      for (const ndr of ndrs.slice(0, 15)) {
+        const res = await ingestTmsNdr(store, tenant, ndr, rules);
+        if (res.created) synced++;
+      }
+      return json({
+        key: apiKey,
+        tenantId,
+        mode,
+        tmsBaseUrl,
+        synced,
+      });
+    }
+
     if (path === '/api/demo') {
       const key = 'sim_' + crypto.randomUUID();
       const tenant = await fingerprint(key);
-      await store.init(tenant, body.empty !== true);
-      return json({ key });
+      await store.init(tenant, body.empty !== true, { mode: 'demo' });
+      return json({ key, mode: 'demo' });
     }
-    const key = request.headers.get('Authorization')?.replace(/^Bearer /, '') || '';
-    if (!token.safeParse(key).success) throw new Problem(401, 'Missing demo workspace');
-    const tenant = await fingerprint(key);
-    const policies = await store.policies(tenant);
-    if (!policies) throw new Problem(401, 'Unknown workspace');
-    if (path === '/api/inbox') return json({ cases: await store.list(tenant), policies });
+
+    const authKey = request.headers.get('Authorization')?.replace(/^Bearer /, '') || '';
+    if (!authKey || authKey.length > 512) throw new Problem(401, 'Missing workspace authorization');
+    const tenant = await fingerprint(authKey);
+    const ws = await store.workspace(tenant);
+    if (!ws) throw new Problem(401, 'Unknown workspace');
+    const policies = JSON.parse(ws.policies) as Rules;
+    const isDemo = workspaceToken.safeParse(authKey).success && authKey.startsWith('sim_');
+    const tmsClient =
+      !isDemo && ws.tms_key
+        ? new TmsClient({
+            apiKey: ws.tms_key,
+            baseUrl: ws.tms_base_url || process.env.TMS_BASE_URL || DEFAULT_TMS_BASE_URL,
+          })
+        : null;
+
+    if (path === '/api/inbox') {
+      return json({
+        cases: await store.list(tenant),
+        policies,
+        mode: ws.mode || (isDemo ? 'demo' : 'live'),
+        tmsBaseUrl: ws.tms_base_url || process.env.TMS_BASE_URL || DEFAULT_TMS_BASE_URL,
+        tmsConnected: Boolean(tmsClient),
+        voiceWebhookConfigured: isVoiceConfigured(),
+        llmConfigured: isLlmConfigured(),
+      });
+    }
+
+    if (path === '/api/tms/sync') {
+      if (!tmsClient) throw new Problem(400, 'Connect a TMS API key first.');
+      const d = z
+        .object({
+          per_page: z.number().int().min(1).max(50).optional(),
+          max_pages: z.number().int().min(1).max(5).optional(),
+          limit: z.number().int().min(1).max(100).optional(),
+        })
+        .parse(body);
+      const ndrs = await tmsClient.listNdrs({
+        status: 'open',
+        perPage: d.per_page ?? 25,
+        maxPages: d.max_pages ?? 1,
+      });
+      const limit = d.limit ?? 20;
+      let synced = 0;
+      let skipped = 0;
+      for (const ndr of ndrs.slice(0, limit)) {
+        const res = await ingestTmsNdr(store, tenant, ndr, policies);
+        if (res.created) synced++;
+        else skipped++;
+      }
+      return json({ synced, skipped, fetched: ndrs.length, cases: await store.list(tenant) });
+    }
+
+    if (path === '/api/tms/create-ndr') {
+      if (!tmsClient) throw new Problem(400, 'Connect a TMS API key first.');
+      const d = z
+        .object({
+          reason_code: z.string().min(1).max(64),
+          language: z.enum(['en', 'hinglish', 'hi', 'ta']).optional(),
+          customer_name: z.string().trim().min(1).max(80).optional(),
+        })
+        .parse(body);
+      const created = await tmsClient.createSandboxNdr(d);
+      const { s } = await ingestTmsNdr(store, tenant, created, policies);
+      return json({ s });
+    }
+
+    if (path === '/api/tms/refresh') {
+      if (!tmsClient) throw new Problem(400, 'Connect a TMS API key first.');
+      const d = z.object({ id: uuid }).parse(body);
+      const row = await store.row(d.id, tenant);
+      const s = decode(row);
+      const remote = await tmsClient.getShipment(s.awb);
+      if (remote.address) s.currentAddress = remote.address;
+      if (remote.payment_mode) s.paymentMode = remote.payment_mode;
+      if (remote.payment_link) s.paymentLink = remote.payment_link;
+      if (remote.opted_out) s.optedOut = true;
+      s.lastTmsSync = Date.now();
+      if (remote.status === 'DELIVERED' && !s.delivered) {
+        s.delivered = Date.now();
+        log(s, Date.now(), 'Delivery scan received', 'Synced from TMS');
+      } else {
+        log(s, Date.now(), 'TMS refreshed', `Status: ${remote.status}`);
+      }
+      await store.save(tenant, s, row.revision);
+      return json({ s, tms: remote });
+    }
+
     if (path === '/api/replay')
       return json(await replay(store, tenant, scenario.parse(body.scenario)));
-    if (path === '/api/rules') {
-      const rules: Rules = z
-        .object({ Northstar: policy, 'Bloom & Co': policy, 'Studio Nine': policy })
-        .parse(body.rules);
-      await store
-        .q('UPDATE workspaces SET policies=? WHERE id=?', JSON.stringify(rules), tenant)
-        .run();
-      return json({ policies: rules });
+
+    if (path === '/api/regressions') {
+      const action = z.enum(['list', 'create', 'run', 'delete']).parse(body.action || 'list');
+      if (action === 'list') {
+        return json({ regressions: await store.listRegressions(tenant) });
+      }
+      if (action === 'create') {
+        const d = z
+          .object({
+            caseId: uuid,
+            name: z.string().trim().min(2).max(120),
+            wrongOutcome: z.string().trim().min(2).max(200),
+            expectedAction: z.enum([...actions, 'None']),
+            expectedSlot: z.enum(['Morning', 'Afternoon', 'Evening']).optional(),
+            expectedPin: z.string().regex(/^[1-9]\d{5}$/).optional(),
+            note: z.string().trim().max(300).optional(),
+          })
+          .parse(body);
+        const s = decode(await store.row(d.caseId, tenant));
+        const reg = anonymizeToRegression(s, d);
+        await store.saveRegression(tenant, reg);
+        return json({ regression: reg, regressions: await store.listRegressions(tenant) });
+      }
+      if (action === 'delete') {
+        const id = z.string().min(1).max(64).parse(body.id);
+        await store.deleteRegression(tenant, id);
+        return json({ regressions: await store.listRegressions(tenant) });
+      }
+      // Run all regressions against the current agent version.
+      const list = await store.listRegressions(tenant);
+      const updated: RegressionCase[] = [];
+      for (const reg of list) {
+        const res = runSingleRegression(reg);
+        const next: RegressionCase = { ...reg, lastRun: res };
+        await store.saveRegression(tenant, next);
+        updated.push(next);
+      }
+      return json({
+        regressions: updated,
+        passed: updated.filter((r) => r.lastRun?.passed).length,
+        total: updated.length,
+      });
     }
+
+    if (path === '/api/rules') {
+      const parsed = z.record(z.string().min(1).max(80), policy).parse(body.rules);
+      const next: Rules = { Default: parsed.Default || defaultPolicy(), ...parsed };
+      await store
+        .q('UPDATE workspaces SET policies=? WHERE id=?', JSON.stringify(next), tenant)
+        .run();
+      return json({ policies: next });
+    }
+
     if (path === '/api/new') {
       const v = z
-        .object({ brand: z.enum(brands), reason: z.enum(reasons), lang: z.enum(languages) })
+        .object({
+          brand: z.string().min(1).max(80),
+          reason: z.enum(reasons),
+          lang: z.enum(languages),
+        })
         .parse(body);
+      if (tmsClient) {
+        const codeMap: Record<string, string> = {
+          Unreachable: 'CUSTOMER_NOT_REACHABLE',
+          'Wrong address': 'ADDRESS_ISSUE',
+          'Missing landmark': 'ADDRESS_ISSUE',
+          'Not ordered': 'CUSTOMER_REFUSED',
+          Refused: 'CUSTOMER_REFUSED',
+          'COD issue': 'COD_NOT_READY',
+          'Future delivery': 'FUTURE_DELIVERY_REQUESTED',
+        };
+        const langMap: Record<string, string> = {
+          English: 'en',
+          Hinglish: 'hinglish',
+          'हिन्दी': 'hi',
+          'தமிழ்': 'ta',
+        };
+        const created = await tmsClient.createSandboxNdr({
+          reason_code: codeMap[v.reason] || 'CUSTOMER_NOT_REACHABLE',
+          language: langMap[v.lang] || 'en',
+          customer_name: origin(Math.floor(Math.random() * 18)).name,
+        });
+        const { s } = await ingestTmsNdr(store, tenant, created, policies);
+        return json({ s });
+      }
       const sample = origin(Math.floor(Math.random() * 18));
       const s = begin(
         {
@@ -230,19 +651,25 @@ export async function api(request: Request, env: Cloudflare.Env) {
           ...v,
           awb: 'DL' + (1000000000 + crypto.getRandomValues(new Uint32Array(1))[0]),
         },
-        policies[v.brand],
+        policyFor(policies, v.brand),
         Date.now(),
       );
       await store.insert(tenant, s).run();
       return json({ s });
     }
+
     if (path === '/api/chat') {
       const d = z.object({ id: uuid, text: message, version: z.number().int().min(0) }).parse(body);
       return json(await send(store, d.id, d.text, tenant, d.version));
     }
+
     if (path === '/api/operator') {
       const d = z
-        .object({ id: uuid, action: z.enum(['toggle', 'reply', 'scan']), text: message.optional() })
+        .object({
+          id: uuid,
+          action: z.enum(['toggle', 'reply', 'scan', 'voice']),
+          text: message.optional(),
+        })
         .parse(body);
       const row = await store.row(d.id, tenant);
       const s = decode(row);
@@ -250,7 +677,21 @@ export async function api(request: Request, env: Cloudflare.Env) {
       if (d.action === 'scan') {
         if (s.status !== 'Updated' || s.delivered) throw new Problem(409, 'No eligible shipment');
         s.delivered = now;
-        log(s, now, 'Delivery scan received', 'Simulated final delivery');
+        log(s, now, 'Delivery scan received', s.source === 'tms' ? 'Recorded manually' : 'Sample final delivery');
+      } else if (d.action === 'voice') {
+        if (s.optedOut) throw new Problem(409, 'Customer opted out. Outbound call blocked.');
+        if (finished(s)) throw new Problem(409, 'Conversation is already closed');
+        const res = await dispatchVoiceCall(s);
+        s.voiceCall = { id: res.id, status: res.status, at: now, externalRef: res.externalRef };
+        await store.saveVoiceCall(tenant, s.id, s.awb, res);
+        log(
+          s,
+          now,
+          res.status === 'dispatched' ? 'Voice call dispatched' : 'Voice call queued',
+          res.status === 'dispatched'
+            ? `Ref: ${res.externalRef}`
+            : 'Set VOICE_WEBHOOK_URL for live telephony',
+        );
       } else if (d.action === 'toggle') {
         if (finished(s) || s.status === 'Verifying')
           throw new Problem(409, 'Conversation is locked');
@@ -264,6 +705,7 @@ export async function api(request: Request, env: Cloudflare.Env) {
       await store.save(tenant, s, row.revision);
       return json({ s });
     }
+
     throw new Problem(404, 'Unknown route');
   } catch (e) {
     if (e instanceof Problem) return json({ error: e.message }, e.code);
@@ -272,3 +714,5 @@ export async function api(request: Request, env: Cloudflare.Env) {
     return json({ error: 'Unable to verify this request. Refresh before trying again.' }, 503);
   }
 }
+
+export { isoDate };

@@ -34,6 +34,11 @@ import {
   Navigation,
   MessageCircle,
   Star,
+  PhoneCall,
+  RefreshCw,
+  Bug,
+  AlertTriangle,
+  Link2,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -47,7 +52,9 @@ import {
   finished,
   type Shipment,
 } from '../domain/model';
+import { priorityScore } from '../domain/intelligence';
 import { suggested } from '../domain/samples';
+
 export const join = (...items: (string | undefined | false)[]) => items.filter(Boolean).join(' ');
 export const initial = (n: string) =>
   n
@@ -88,6 +95,19 @@ export function Avatar({ name }: { name: string }) {
 }
 export function Chip({ s }: { s: Shipment }) {
   return <span className={'chip ' + color(s)}>{tag(s)}</span>;
+}
+export function PriorityChip({ s }: { s: Shipment }) {
+  if (finished(s)) return null;
+  const p = priorityScore(s);
+  if (p.level === 'Normal') return null;
+  return (
+    <span
+      className={'priority ' + p.level.toLowerCase()}
+      title={p.reasons.join(' · ')}
+    >
+      {p.level}
+    </span>
+  );
 }
 export function CopyButton({ value, label }: { value: string; label: string }) {
   const [ok, set] = useState(false);
@@ -189,9 +209,9 @@ export function Select({
 }
 const cards: [LucideIcon, string, string, string][] = [
   [MessagesSquare, 'Contacted', 'teal', 'Shipments with an opening message'],
-  [CircleCheckBig, 'Resolved', 'blue', 'Confirmed carrier changes, including returns'],
-  [PackageCheck, 'Rescued', 'violet', 'Final delivery scans divided by contacted shipments'],
-  [Clock3, 'Avg. resolution', 'orange', 'Time from NDR to verified carrier update'],
+  [CircleCheckBig, 'Resolved', 'blue', 'Confirmed TMS changes, including returns'],
+  [PackageCheck, 'Rescued', 'violet', 'Non-RTO verified updates / delivered scans divided by contacted'],
+  [Clock3, 'Avg. resolution', 'orange', 'Time from NDR to verified TMS update'],
 ];
 export function Stats({ items }: { items: Shipment[] }) {
   const m = metrics(items);
@@ -227,19 +247,21 @@ export function Timeline({ s }: { s: Shipment }) {
         .slice()
         .reverse()
         .map((e, i) => {
-          const I = /lost|withdrawn|failed|mismatch/.test(e.label)
+          const I = /lost|withdrawn|failed|mismatch|unresolved|risk/.test(e.label)
             ? CircleAlert
-            : /verified|matched|confirmed|Delivery scan/.test(e.label)
+            : /verified|matched|confirmed|Delivery scan|TMS refreshed/.test(e.label)
               ? Check
               : /NDR/.test(e.label)
                 ? Package
                 : /Operator/.test(e.label)
                   ? Headset
-                  : /replied/.test(e.label)
-                    ? MessageCircle
-                    : /submitted/.test(e.label)
-                      ? Truck
-                      : ReceiptText;
+                  : /Voice/.test(e.label)
+                    ? PhoneCall
+                    : /replied/.test(e.label)
+                      ? MessageCircle
+                      : /submitted|retry/.test(e.label)
+                        ? Truck
+                        : ReceiptText;
           return (
             <li key={i} className={join(i === 0 && 'latest', I === CircleAlert && 'warn')}>
               <span className="node">
@@ -273,28 +295,32 @@ export function Evidence({ s }: { s: Shipment }) {
           <div className="recState">
             {s.verified ? <ShieldCheck size={15} /> : <Clock3 size={15} />}
             {s.verified
-              ? 'Matched carrier record'
+              ? s.source === 'tms'
+                ? 'Verified in live TMS'
+                : 'Matched receipt ledger'
               : s.status === 'Review'
                 ? 'Needs manual review'
                 : s.signed
-                  ? 'Verifying with carrier'
+                  ? 'Verifying with TMS'
                   : 'Awaiting confirmation'}
           </div>
         </>
       ) : (
         <p>
           {s.status === 'Stopped'
-            ? 'Customer opted out. All reminders stopped.'
+            ? 'Customer opted out. Cross-shipment reminders & calls stopped.'
             : s.status === 'Human'
               ? 'Operator has control. Automatic replies paused.'
               : s.status === 'Review'
                 ? 'An operator needs to review the chat.'
                 : s.status === 'Closed'
-                  ? 'Conversation closed. No change made.'
+                  ? 'Conversation closed politely. No change made.'
                   : s.status === 'Waiting'
-                    ? s.reminded
-                      ? 'Reminder sent. Waiting for a reply.'
-                      : 'Waiting for a customer response.'
+                    ? s.voiceCall
+                      ? `Voice call ${s.voiceCall.status}. Waiting for customer.`
+                      : s.reminded
+                        ? 'Reminder sent. Ready for voice escalation if unanswered.'
+                        : 'Waiting for a customer response.'
                     : 'Collecting details from customer.'}
         </p>
       )}
@@ -305,13 +331,20 @@ export function Details({
   s,
   close,
   scan,
+  refreshTms,
+  triggerVoice,
+  createRegression,
   busy,
 }: {
   s: Shipment;
   close: () => void;
   scan: () => void;
+  refreshTms: () => void;
+  triggerVoice: () => void;
+  createRegression: () => void;
   busy: boolean;
 }) {
+  const p = priorityScore(s);
   const rows: [LucideIcon, string, string][] = [
     [Store, 'Brand', s.brand],
     [MapPin, 'City', s.city],
@@ -330,6 +363,9 @@ export function Details({
         <Box size={16} />
         <strong>{s.awb}</strong>
         <CopyButton value={s.awb} label="Copy AWB" />
+        <span className={'sourceTag ' + (s.source === 'tms' ? 'live' : '')}>
+          {s.source === 'tms' ? 'TMS' : 'Demo'}
+        </span>
       </div>
       <dl>
         {rows.map(([I, k, v]) => (
@@ -346,16 +382,69 @@ export function Details({
             <CircleAlert size={16} />
             NDR reason
           </dt>
-          <dd>{s.reason}</dd>
+          <dd>
+            {s.reason}
+            {s.attemptNo && s.attemptNo > 1 ? ` (#${s.attemptNo})` : ''}
+          </dd>
         </div>
+        {!finished(s) && (
+          <div>
+            <dt>
+              <AlertTriangle size={16} />
+              Priority
+            </dt>
+            <dd title={p.reasons.join(' · ')}>
+              <b>{p.level}</b> ({p.score})
+            </dd>
+          </div>
+        )}
+        {s.paymentLink && (
+          <div>
+            <dt>
+              <Link2 size={16} />
+              Prepaid link
+            </dt>
+            <dd className="mono">{s.paymentLink.slice(0, 22)}…</dd>
+          </div>
+        )}
       </dl>
-      <Evidence s={s} />
-      {s.status === 'Updated' && !s.delivered && (
-        <button className="soft full" disabled={busy} onClick={scan}>
-          <PackageCheck />
-          Simulate delivery scan
-        </button>
+      {s.riskWarning && (
+        <div className="riskBox">
+          <AlertTriangle size={15} />
+          <span>{s.riskWarning}</span>
+        </div>
       )}
+      <Evidence s={s} />
+      <div className="detailActions">
+        {s.source === 'tms' && (
+          <button className="soft full" disabled={busy} onClick={refreshTms}>
+            <RefreshCw size={15} />
+            Sync live state from TMS
+          </button>
+        )}
+        {s.source !== 'tms' && s.status === 'Updated' && !s.delivered && (
+          <button className="soft full" disabled={busy} onClick={scan}>
+            <PackageCheck size={15} />
+            Record delivery scan
+          </button>
+        )}
+        {!finished(s) && !s.optedOut && !s.voiceCall && (
+          <button className="outline full" disabled={busy} onClick={triggerVoice}>
+            <PhoneCall size={15} />
+            Trigger voice call
+          </button>
+        )}
+        {s.voiceCall && (
+          <div className="voiceStatus">
+            <PhoneCall size={14} />
+            Voice {s.voiceCall.status} · {s.voiceCall.id}
+          </div>
+        )}
+        <button className="outline full" disabled={busy} onClick={createRegression}>
+          <Bug size={15} />
+          Create regression test
+        </button>
+      </div>
       <div className="timelineHead">
         <h3>Timeline</h3>
         <span className="counter">{s.events.length}</span>
@@ -430,7 +519,11 @@ export function ChatLog({ s }: { s: Shipment }) {
             </div>
           </div>
         ))}
-        {s.messages.length === 0 && <span className="dayLabel">Pending language review</span>}
+        {s.messages.length === 0 && (
+          <span className="dayLabel">
+            {s.optedOut ? 'Suppressed by prior opt-out' : 'Pending language review'}
+          </span>
+        )}
       </div>
     </div>
   );
@@ -480,8 +573,10 @@ export function Queue({
 }) {
   const [q, setQ] = useState(''),
     [show, open] = useState(false),
+    [sortBy, setSortBy] = useState<'priority' | 'recent'>('priority'),
     [f, setF] = useState<Filters>(empty);
   const [draft, setDraft] = useState<Filters>(empty);
+  const allBrands = Array.from(new Set([...brands, ...items.map((v) => v.brand)]));
   const filtered = items.filter(
     (v) =>
       match(v, f) &&
@@ -491,16 +586,21 @@ export function Queue({
         .includes(q.trim().toLowerCase()),
   );
   const tabs = ['Active', 'All', 'Review'];
-  const shown = filtered.filter((v) =>
-    filter === 'Active'
-      ? !finished(v)
-      : filter === 'All' || v.status === 'Review' || v.status === 'Human',
-  );
+  const shown = filtered
+    .filter((v) =>
+      filter === 'Active'
+        ? !finished(v)
+        : filter === 'All' || v.status === 'Review' || v.status === 'Human',
+    )
+    .slice()
+    .sort((a, b) =>
+      sortBy === 'priority' ? priorityScore(b).score - priorityScore(a).score || b.changed - a.changed : b.changed - a.changed,
+    );
   const count = Object.values(f).filter(Boolean).length;
   const fields: [keyof Filters, string, readonly string[]][] = [
     ['reason', 'NDR reason', reasons],
     ['lang', 'Language', languages],
-    ['brand', 'Brand', brands],
+    ['brand', 'Brand', allBrands],
     ['status', 'Status', statuses],
     ['outcome', 'Verified outcome', actions],
   ];
@@ -543,6 +643,13 @@ export function Queue({
             )}
           </button>
         ))}
+        <button
+          className="sortBtn"
+          title="Toggle sort order"
+          onClick={() => setSortBy(sortBy === 'priority' ? 'recent' : 'priority')}
+        >
+          {sortBy === 'priority' ? 'Priority' : 'Recent'}
+        </button>
       </div>
       <div className="rows">
         {shown.map((v) => (
@@ -554,13 +661,19 @@ export function Queue({
             <Avatar name={v.name} />
             <div className="caseBody">
               <div className="bar">
-                <strong>{v.name}</strong>
+                <strong>
+                  {v.name}
+                  <PriorityChip s={v} />
+                </strong>
                 <time>
                   {dateIST(v.changed) === dateIST(Date.now()) ? timeIST(v.changed) : dateIST(v.changed)}
                 </time>
               </div>
               <div className="bar minor">
-                <span>{v.reason}</span>
+                <span>
+                  {v.reason}
+                  {v.attemptNo && v.attemptNo > 1 ? ` · #${v.attemptNo}` : ''}
+                </span>
                 <Chip s={v} />
               </div>
             </div>
@@ -662,7 +775,7 @@ export function Conversation({
         <div className="personName">
           <h3>{s.name}</h3>
           <div>
-            {s.lang} <span>·</span> {s.brand}
+            {s.lang} <span>·</span> {s.brand} <span>·</span> {s.awb}
           </div>
         </div>
         {!locked && (
@@ -688,16 +801,18 @@ export function Conversation({
         <div className="closed">
           <ShieldCheck size={18} />
           {s.optedOut
-            ? 'Opted out. No further reminders.'
+            ? 'Opted out. Cross-shipment reminders & calls suppressed.'
             : s.status === 'Verifying'
-              ? 'Checking carrier record…'
+              ? 'Verifying TMS record…'
               : s.delivered
                 ? 'Delivery confirmed'
                 : s.status === 'Returned'
-                  ? 'Return confirmed'
+                  ? 'Return (RTO) confirmed'
                   : s.status === 'Closed'
-                    ? 'Chat closed'
-                    : 'Change verified. Awaiting delivery scan.'}
+                    ? 'Chat closed politely'
+                    : s.source === 'tms'
+                      ? 'Verified in live TMS.'
+                      : 'Change verified. Awaiting delivery scan.'}
         </div>
       ) : (
         <div className="compose">
