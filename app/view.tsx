@@ -24,21 +24,19 @@ import {
   Languages,
   Store,
   ReceiptText,
-  MapPinned,
   PackageCheck,
   CircleDollarSign,
   Info,
   Box,
-  Map,
-  Bike,
-  Navigation,
   MessageCircle,
-  Star,
   PhoneCall,
   RefreshCw,
   Bug,
   AlertTriangle,
   Link2,
+  Lock,
+  EyeOff,
+  ArrowUpDown,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -77,13 +75,13 @@ export const color = (s: Shipment) =>
       : ['Review', 'Returned'].includes(s.status)
         ? 'red'
         : s.status === 'Human'
-          ? 'violet'
+          ? 'violet-chip'
           : s.status === 'In chat'
             ? 'blue'
             : 'grey';
 
 export function Avatar({ name }: { name: string }) {
-  const palette = ['peach', 'lavender', 'mint', 'sky', 'yellow', 'rose', 'blue'];
+  const palette = ['peach', 'lavender', 'mint', 'sky', 'yellow', 'rose', 'blue-av'];
   const index = ['Aarav', 'Priya', 'Kavin', 'Neha', 'Aditya', 'Diya', 'Rohan'].indexOf(
     name.split(' ')[0],
   );
@@ -93,28 +91,29 @@ export function Avatar({ name }: { name: string }) {
     </span>
   );
 }
+
 export function Chip({ s }: { s: Shipment }) {
   return <span className={'chip ' + color(s)}>{tag(s)}</span>;
 }
+
 export function PriorityChip({ s }: { s: Shipment }) {
   if (finished(s)) return null;
   const p = priorityScore(s);
   if (p.level === 'Normal') return null;
   return (
-    <span
-      className={'priority ' + p.level.toLowerCase()}
-      title={p.reasons.join(' · ')}
-    >
+    <span className={'priority ' + p.level.toLowerCase()} title={p.reasons.join(' · ')}>
       {p.level}
     </span>
   );
 }
+
 export function CopyButton({ value, label }: { value: string; label: string }) {
   const [ok, set] = useState(false);
   const [fallback, show] = useState(false);
   return (
     <>
       <button
+        type="button"
         className="icon sm"
         aria-label={ok ? 'Copied' : label}
         title={label}
@@ -144,6 +143,7 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
     </>
   );
 }
+
 export function Modal({
   title,
   close,
@@ -170,7 +170,7 @@ export function Modal({
       <div className="modal">
         <div className="bar">
           <h2>{title}</h2>
-          <button className="icon" aria-label="Close" onClick={close}>
+          <button type="button" className="icon" aria-label="Close" onClick={close}>
             <X />
           </button>
         </div>
@@ -179,6 +179,7 @@ export function Modal({
     </dialog>
   );
 }
+
 export function Select({
   value,
   onChange,
@@ -207,12 +208,14 @@ export function Select({
     </label>
   );
 }
+
 const cards: [LucideIcon, string, string, string][] = [
   [MessagesSquare, 'Contacted', 'teal', 'Shipments with an opening message'],
   [CircleCheckBig, 'Resolved', 'blue', 'Confirmed TMS changes, including returns'],
   [PackageCheck, 'Rescued', 'violet', 'Non-RTO verified updates / delivered scans divided by contacted'],
   [Clock3, 'Avg. resolution', 'orange', 'Time from NDR to verified TMS update'],
 ];
+
 export function Stats({ items }: { items: Shipment[] }) {
   const m = metrics(items);
   const values = [m.contacted, m.resolved, m.rate + '%', m.resolved ? duration(m.mean) : '—'];
@@ -223,7 +226,7 @@ export function Stats({ items }: { items: Shipment[] }) {
           <div className={'boxicon ' + c}>
             <I />
           </div>
-          <div>
+          <div className="metricBody">
             <div className="muted">{title}</div>
             <div className="number">
               {values[i]}
@@ -232,7 +235,13 @@ export function Stats({ items }: { items: Shipment[] }) {
                   {m.rescued} of {m.contacted}
                 </small>
               )}
+              {i === 1 && m.returns > 0 && <small>{m.returns} RTO</small>}
             </div>
+            {i === 2 && (
+              <div className="miniBar" aria-hidden>
+                <div style={{ width: `${Math.min(100, m.rate)}%` }} />
+              </div>
+            )}
           </div>
         </div>
       ))}
@@ -265,7 +274,7 @@ export function Timeline({ s }: { s: Shipment }) {
           return (
             <li key={i} className={join(i === 0 && 'latest', I === CircleAlert && 'warn')}>
               <span className="node">
-                <I size={13} />
+                <I size={12} />
               </span>
               <div>
                 <div>{e.label}</div>
@@ -280,6 +289,7 @@ export function Timeline({ s }: { s: Shipment }) {
     </ol>
   );
 }
+
 export function Evidence({ s }: { s: Shipment }) {
   const c = s.verified || s.draft;
   return (
@@ -293,7 +303,7 @@ export function Evidence({ s }: { s: Shipment }) {
           <div className="recTitle">{c.kind}</div>
           <p>{c.detail}</p>
           <div className="recState">
-            {s.verified ? <ShieldCheck size={15} /> : <Clock3 size={15} />}
+            {s.verified ? <ShieldCheck size={14} /> : <Clock3 size={14} />}
             {s.verified
               ? s.source === 'tms'
                 ? 'Verified in live TMS'
@@ -302,7 +312,7 @@ export function Evidence({ s }: { s: Shipment }) {
                 ? 'Needs manual review'
                 : s.signed
                   ? 'Verifying with TMS'
-                  : 'Awaiting confirmation'}
+                  : 'Awaiting customer confirmation'}
           </div>
         </>
       ) : (
@@ -312,7 +322,7 @@ export function Evidence({ s }: { s: Shipment }) {
             : s.status === 'Human'
               ? 'Operator has control. Automatic replies paused.'
               : s.status === 'Review'
-                ? 'An operator needs to review the chat.'
+                ? 'An operator needs to review the chat before any write.'
                 : s.status === 'Closed'
                   ? 'Conversation closed politely. No change made.'
                   : s.status === 'Waiting'
@@ -327,6 +337,7 @@ export function Evidence({ s }: { s: Shipment }) {
     </div>
   );
 }
+
 export function Details({
   s,
   close,
@@ -345,154 +356,106 @@ export function Details({
   busy: boolean;
 }) {
   const p = priorityScore(s);
-  const rows: [LucideIcon, string, string][] = [
+  const cells: [LucideIcon, string, string][] = [
     [Store, 'Brand', s.brand],
+    [CircleDollarSign, 'COD value', '₹' + s.amount.toLocaleString('en-IN')],
     [MapPin, 'City', s.city],
-    [CircleDollarSign, 'COD amount', '₹' + s.amount.toLocaleString('en-IN')],
     [Languages, 'Language', s.lang],
+    [CircleAlert, 'NDR reason', `${s.reason}${s.attemptNo && s.attemptNo > 1 ? ` (#${s.attemptNo})` : ''}`],
+    [AlertTriangle, 'Priority', finished(s) ? 'Closed' : `${p.level} (${p.score})`],
   ];
   return (
     <aside className="details">
       <div className="bar">
         <h3>Shipment details</h3>
-        <button className="icon sm mobileOnly" aria-label="Close details" onClick={close}>
+        <button
+          type="button"
+          className="icon sm mobileOnly"
+          aria-label="Close details"
+          onClick={close}
+        >
           <X />
         </button>
       </div>
       <div className="awb">
-        <Box size={16} />
+        <Box size={15} />
         <strong>{s.awb}</strong>
         <CopyButton value={s.awb} label="Copy AWB" />
         <span className={'sourceTag ' + (s.source === 'tms' ? 'live' : '')}>
-          {s.source === 'tms' ? 'TMS' : 'Demo'}
+          {s.source === 'tms' ? 'Live TMS' : 'Demo'}
         </span>
       </div>
-      <dl>
-        {rows.map(([I, k, v]) => (
-          <div key={k}>
-            <dt>
-              <I size={16} />
+      <div className="metaGrid">
+        {cells.map(([I, k, v]) => (
+          <div className="metaCell" key={k} title={k === 'Priority' ? p.reasons.join(' · ') : v}>
+            <span>
+              <I size={12} />
               {k}
-            </dt>
-            <dd>{v}</dd>
+            </span>
+            <strong>{v}</strong>
           </div>
         ))}
-        <div>
-          <dt>
-            <CircleAlert size={16} />
-            NDR reason
-          </dt>
-          <dd>
-            {s.reason}
-            {s.attemptNo && s.attemptNo > 1 ? ` (#${s.attemptNo})` : ''}
-          </dd>
+      </div>
+      {s.paymentLink && (
+        <div className="receipt" style={{ padding: '8px 10px', marginBottom: 10 }}>
+          <div className="bar">
+            <span className="muted" style={{ fontSize: '0.73rem', display: 'inline-flex', gap: 5, alignItems: 'center' }}>
+              <Link2 size={13} />
+              Prepaid link issued
+            </span>
+            <CopyButton value={s.paymentLink} label="Copy payment link" />
+          </div>
+          <div className="mono" style={{ fontSize: '0.72rem', marginTop: 4, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {s.paymentLink}
+          </div>
         </div>
-        {!finished(s) && (
-          <div>
-            <dt>
-              <AlertTriangle size={16} />
-              Priority
-            </dt>
-            <dd title={p.reasons.join(' · ')}>
-              <b>{p.level}</b> ({p.score})
-            </dd>
-          </div>
-        )}
-        {s.paymentLink && (
-          <div>
-            <dt>
-              <Link2 size={16} />
-              Prepaid link
-            </dt>
-            <dd className="mono">{s.paymentLink.slice(0, 22)}…</dd>
-          </div>
-        )}
-      </dl>
+      )}
       {s.riskWarning && (
         <div className="riskBox">
-          <AlertTriangle size={15} />
+          <AlertTriangle size={14} />
           <span>{s.riskWarning}</span>
         </div>
       )}
       <Evidence s={s} />
       <div className="detailActions">
         {s.source === 'tms' && (
-          <button className="soft full" disabled={busy} onClick={refreshTms}>
-            <RefreshCw size={15} />
+          <button type="button" className="soft full" disabled={busy} onClick={refreshTms}>
+            <RefreshCw size={14} />
             Sync live state from TMS
           </button>
         )}
         {s.source !== 'tms' && s.status === 'Updated' && !s.delivered && (
-          <button className="soft full" disabled={busy} onClick={scan}>
-            <PackageCheck size={15} />
+          <button type="button" className="soft full" disabled={busy} onClick={scan}>
+            <PackageCheck size={14} />
             Record delivery scan
           </button>
         )}
         {!finished(s) && !s.optedOut && !s.voiceCall && (
-          <button className="outline full" disabled={busy} onClick={triggerVoice}>
-            <PhoneCall size={15} />
-            Trigger voice call
+          <button type="button" className="outline full" disabled={busy} onClick={triggerVoice}>
+            <PhoneCall size={14} />
+            Trigger voice escalation
           </button>
         )}
         {s.voiceCall && (
           <div className="voiceStatus">
-            <PhoneCall size={14} />
+            <PhoneCall size={13} />
             Voice {s.voiceCall.status} · {s.voiceCall.id}
           </div>
         )}
-        <button className="outline full" disabled={busy} onClick={createRegression}>
-          <Bug size={15} />
+        <button type="button" className="outline full" disabled={busy} onClick={createRegression}>
+          <Bug size={14} />
           Create regression test
         </button>
       </div>
       <div className="timelineHead">
-        <h3>Timeline</h3>
+        <h3>Audit timeline</h3>
         <span className="counter">{s.events.length}</span>
       </div>
       <Timeline s={s} />
     </aside>
   );
 }
-const motifs = [
-  Package,
-  MapPin,
-  Truck,
-  MessageCircle,
-  Map,
-  Star,
-  Navigation,
-  Bike,
-  Headset,
-  Box,
-  PackageCheck,
-  MapPinned,
-];
-export function Wallpaper() {
-  return (
-    <div className="paper" aria-hidden>
-      {Array.from({ length: 160 }, (_, i) => {
-        const I = motifs[(i * 11 + Math.floor(i / 9) * 3) % motifs.length];
-        return (
-          <I
-            key={i}
-            size={17 + ((i * 11) % 10)}
-            strokeWidth={1.35}
-            style={{
-              transform:
-                'translate(' +
-                (i % 2 === 0 ? -8 : 8) +
-                'px, ' +
-                (((i * 13) % 17) - 8) +
-                'px) rotate(' +
-                (((i * 27) % 56) - 28) +
-                'deg)',
-            }}
-          />
-        );
-      })}
-    </div>
-  );
-}
+
 export function ChatLog({ s }: { s: Shipment }) {
   const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -500,7 +463,6 @@ export function ChatLog({ s }: { s: Shipment }) {
   }, [s.id, s.messages.length]);
   return (
     <div className="chatlog" ref={log}>
-      <Wallpaper />
       <div className="stream" aria-live="polite">
         {s.messages.map((m, i) => (
           <div key={i} className={'line ' + m.role}>
@@ -510,18 +472,25 @@ export function ChatLog({ s }: { s: Shipment }) {
               </span>
             )}
             <div className="bubble">
-              {m.role !== 'customer' && <b>{m.role === 'agent' ? 'Relay' : 'Operator'}</b>}
+              {m.role !== 'customer' && (
+                <div className="bubbleHeader">
+                  <b>
+                    {m.role === 'agent' ? <Bot size={12} /> : <Headset size={12} />}
+                    {m.role === 'agent' ? 'Relay agent' : 'Human operator'}
+                  </b>
+                </div>
+              )}
               {m.text}
               <time>
                 {timeIST(m.at)}
-                {m.role === 'customer' && <CheckCheck size={15} />}
+                {m.role === 'customer' && <CheckCheck size={14} />}
               </time>
             </div>
           </div>
         ))}
         {s.messages.length === 0 && (
           <span className="dayLabel">
-            {s.optedOut ? 'Suppressed by prior opt-out' : 'Pending language review'}
+            {s.optedOut ? 'Suppressed by prior cross-shipment STOP' : 'Pending language policy review'}
           </span>
         )}
       </div>
@@ -558,6 +527,7 @@ const statuses = [
   'Closed',
   'Delivered',
 ];
+
 export function Queue({
   items,
   s,
@@ -585,6 +555,10 @@ export function Queue({
         .toLowerCase()
         .includes(q.trim().toLowerCase()),
   );
+  const activeCount = filtered.filter((v) => !finished(v)).length;
+  const reviewCount = filtered.filter(
+    (v) => v.kind !== 'replay' && (v.status === 'Review' || v.status === 'Human'),
+  ).length;
   const tabs = ['Active', 'All', 'Review'];
   const shown = filtered
     .filter((v) =>
@@ -594,7 +568,9 @@ export function Queue({
     )
     .slice()
     .sort((a, b) =>
-      sortBy === 'priority' ? priorityScore(b).score - priorityScore(a).score || b.changed - a.changed : b.changed - a.changed,
+      sortBy === 'priority'
+        ? priorityScore(b).score - priorityScore(a).score || b.changed - a.changed
+        : b.changed - a.changed,
     );
   const count = Object.values(f).filter(Boolean).length;
   const fields: [keyof Filters, string, readonly string[]][] = [
@@ -608,20 +584,26 @@ export function Queue({
     <section className="queue">
       <div className="searchBar">
         <label className="search">
-          <Search size={17} />
+          <Search size={15} />
           <input
-            placeholder="Search name or AWB"
+            placeholder="Search name, AWB, brand"
             aria-label="Search shipments"
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
           {q && (
-            <button aria-label="Clear search" className="icon sm" onClick={() => setQ('')}>
+            <button
+              type="button"
+              aria-label="Clear search"
+              className="icon sm"
+              onClick={() => setQ('')}
+            >
               <X />
             </button>
           )}
         </label>
         <button
+          type="button"
           aria-label="Filter shipments"
           title="Filter shipments"
           className={join('icon outline', count > 0 && 'applied')}
@@ -630,30 +612,39 @@ export function Queue({
             open(true);
           }}
         >
-          <SlidersHorizontal />
-          {count || ''}
+          <SlidersHorizontal size={15} />
+          {count > 0 && count}
         </button>
       </div>
       <div className="tabs">
         {tabs.map((t) => (
-          <button key={t} onClick={() => setFilter(t)} className={filter === t ? 'chosen' : ''}>
+          <button
+            type="button"
+            key={t}
+            onClick={() => setFilter(t)}
+            className={filter === t ? 'chosen' : ''}
+          >
             {t}
-            {t === 'Active' && (
-              <span className="counter">{filtered.filter((v) => !finished(v)).length}</span>
+            {t === 'Active' && <span className="counter">{activeCount}</span>}
+            {t === 'Review' && reviewCount > 0 && (
+              <span className="counter warn">{reviewCount}</span>
             )}
           </button>
         ))}
         <button
+          type="button"
           className="sortBtn"
           title="Toggle sort order"
           onClick={() => setSortBy(sortBy === 'priority' ? 'recent' : 'priority')}
         >
+          <ArrowUpDown size={11} />
           {sortBy === 'priority' ? 'Priority' : 'Recent'}
         </button>
       </div>
       <div className="rows">
         {shown.map((v) => (
           <button
+            type="button"
             key={v.id}
             className={join('case', v.id === s?.id && 'selected')}
             onClick={() => pick(v.id)}
@@ -662,7 +653,7 @@ export function Queue({
             <div className="caseBody">
               <div className="bar">
                 <strong>
-                  {v.name}
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{v.name}</span>
                   <PriorityChip s={v} />
                 </strong>
                 <time>
@@ -671,8 +662,8 @@ export function Queue({
               </div>
               <div className="bar minor">
                 <span>
-                  {v.reason}
-                  {v.attemptNo && v.attemptNo > 1 ? ` · #${v.attemptNo}` : ''}
+                  {v.brand} · {v.reason}
+                  {v.attemptNo && v.attemptNo > 1 ? ` #${v.attemptNo}` : ''}
                 </span>
                 <Chip s={v} />
               </div>
@@ -681,9 +672,10 @@ export function Queue({
         ))}
         {!shown.length && (
           <div className="empty">
-            <Search />
+            <Search size={22} />
             <b>No matching shipments</b>
             <button
+              type="button"
               className="soft"
               onClick={() => {
                 setQ('');
@@ -691,7 +683,7 @@ export function Queue({
                 setFilter('All');
               }}
             >
-              Show all
+              Show all shipments
             </button>
           </div>
         )}
@@ -720,6 +712,8 @@ export function Queue({
           </div>
           <div className="btns">
             <button
+              type="button"
+              className="ghost"
               onClick={() => {
                 setF(empty);
                 open(false);
@@ -728,6 +722,7 @@ export function Queue({
               Clear filters
             </button>
             <button
+              type="button"
               className="primary"
               onClick={() => {
                 setF(draft);
@@ -743,6 +738,7 @@ export function Queue({
     </section>
   );
 }
+
 export function Conversation({
   s,
   back,
@@ -765,21 +761,33 @@ export function Conversation({
   const send = async (t: string) => {
     if (t.trim() && !busy && (await submit(t.trim(), human))) set('');
   };
+  const consentLabel = s.optedOut
+    ? { cls: 'stop', text: 'STOP opt-out enforced' }
+    : s.verified
+      ? { cls: 'ok', text: `Verified v${s.version} (${s.verified.kind})` }
+      : s.draft
+        ? { cls: 'warn', text: `Consent lock v${s.version} · awaiting yes` }
+        : s.status === 'Review'
+          ? { cls: 'warn', text: 'Write paused · review' }
+          : { cls: '', text: 'Zero-write until confirmed' };
+
   return (
     <section className="conversation">
       <header className="person">
-        <button aria-label="Back to inbox" className="icon back" onClick={back}>
+        <button type="button" aria-label="Back to inbox" className="icon back" onClick={back}>
           <ChevronLeft />
         </button>
         <Avatar name={s.name} />
         <div className="personName">
           <h3>{s.name}</h3>
           <div>
-            {s.lang} <span>·</span> {s.brand} <span>·</span> {s.awb}
+            {s.lang} <span>·</span> {s.brand} <span>·</span>{' '}
+            <span className="mono">{s.awb}</span>
           </div>
         </div>
         {!locked && (
           <button
+            type="button"
             className="outline take"
             disabled={busy}
             onClick={() => {
@@ -787,51 +795,74 @@ export function Conversation({
               toggle();
             }}
           >
-            {s.status === 'Human' ? <Bot /> : <Headset />}
+            {s.status === 'Human' ? <Bot size={15} /> : <Headset size={15} />}
             {s.status === 'Human' ? 'Resume agent' : 'Take over'}
           </button>
         )}
         {locked && <Chip s={s} />}
-        <button className="icon mobileOnly" onClick={more} aria-label="Shipment details">
+        <button
+          type="button"
+          className="icon mobileOnly"
+          onClick={more}
+          aria-label="Shipment details"
+        >
           <Info />
         </button>
       </header>
+      <div className="guardStrip" aria-label="Zero-trust guardrail status">
+        <span className="guardPill ok">
+          <EyeOff />
+          PII Masked
+        </span>
+        <span className="guardPill ok">
+          <ShieldCheck />
+          No-Promise Guard
+        </span>
+        <span className={join('guardPill', consentLabel.cls)}>
+          <Lock />
+          {consentLabel.text}
+        </span>
+        <span className={join('guardPill', s.source === 'tms' && 'ok')}>
+          {s.source === 'tms' ? 'Live TMS Sync' : 'Demo Ledger'}
+        </span>
+      </div>
       <ChatLog s={s} />
       {locked ? (
         <div className="closed">
-          <ShieldCheck size={18} />
+          <ShieldCheck size={17} />
           {s.optedOut
             ? 'Opted out. Cross-shipment reminders & calls suppressed.'
             : s.status === 'Verifying'
-              ? 'Verifying TMS record…'
+              ? 'Verifying TMS record via read-back…'
               : s.delivered
                 ? 'Delivery confirmed'
                 : s.status === 'Returned'
                   ? 'Return (RTO) confirmed'
                   : s.status === 'Closed'
-                    ? 'Chat closed politely'
+                    ? 'Chat closed politely — zero carrier changes'
                     : s.source === 'tms'
                       ? 'Verified in live TMS.'
-                      : 'Change verified. Awaiting delivery scan.'}
+                      : 'Change verified in ledger. Awaiting delivery scan.'}
         </div>
       ) : (
         <div className="compose">
           <div className="suggest">
             {s.status === 'Human' ? (
               <button
+                type="button"
                 className="soft"
                 onClick={() => {
                   asCustomer(!customer);
                   set('');
                 }}
               >
-                {human ? 'Switch to customer' : 'Switch to operator'}
+                {human ? 'Switch to customer view' : 'Switch to operator reply'}
               </button>
             ) : s.status === 'Review' ? (
-              <span>Automation paused. Take over to reply.</span>
+              <span>Automation paused for safety. Click Take over to respond.</span>
             ) : (
               suggested(s).map((t) => (
-                <button key={t} disabled={busy} onClick={() => send(t)}>
+                <button type="button" key={t} disabled={busy} onClick={() => send(t)}>
                   {t}
                 </button>
               ))
@@ -844,16 +875,25 @@ export function Conversation({
             }}
           >
             <div className="write">
-              <UserRound size={18} />
+              <UserRound size={16} />
               <input
                 maxLength={500}
                 value={text}
                 aria-label={human ? 'Reply as operator' : 'Reply as customer'}
                 onChange={(e) => set(e.target.value)}
-                placeholder={human ? 'Reply as operator…' : 'Reply as customer…'}
+                placeholder={
+                  human
+                    ? 'Reply as operator (policy-checked)…'
+                    : 'Type a customer message (EN, Hinglish, हिन्दी, தமிழ்)…'
+                }
               />
             </div>
-            <button className="primary send" disabled={busy || !text.trim()} aria-label="Send message">
+            <button
+              type="submit"
+              className="primary send"
+              disabled={busy || !text.trim()}
+              aria-label="Send message"
+            >
               <Send />
             </button>
           </form>

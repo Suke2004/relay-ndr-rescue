@@ -5,13 +5,14 @@ import {
   ChartNoAxesCombined,
   FlaskConical,
   SlidersHorizontal,
+  ShieldCheck,
   Plus,
-  CodeXml,
   X,
   LoaderCircle,
   RefreshCw,
   AlertCircle,
   PlugZap,
+  CheckCircle2,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -23,20 +24,34 @@ import {
   languages,
   finished,
 } from '../domain/model';
+import { priorityScore } from '../domain/intelligence';
 import { join, Stats, Queue, Conversation, Details, Modal, Select } from './view';
 import { Lab, Settings, Analytics, ApiInfo, RegressionModal } from './tools';
+import { WhyRelay } from './why-relay';
 
-const nav: [string, string, LucideIcon][] = [
-  ['Inbox', 'Rescue inbox', Inbox],
-  ['Analytics', 'Analytics', ChartNoAxesCombined],
-  ['Replay lab', 'Replay & regression lab', FlaskConical],
-  ['Brand rules', 'Brand rules', SlidersHorizontal],
+const nav: [string, string, string, string, LucideIcon][] = [
+  ['Inbox', 'Rescue inbox', 'inbox', 'Priority COD NDR triage with live zero-trust guardrails.', Inbox],
+  ['Analytics', 'Analytics', 'analytics', 'Funnel performance, language coverage, and recovery ROI.', ChartNoAxesCombined],
+  ['Replay lab', 'Replay & regression lab', 'replay', 'Fault-injection drills and anonymized release-gate tests.', FlaskConical],
+  ['Brand rules', 'Brand rules', 'rules', 'Per-brand tone, actions, languages, and live greeting preview.', SlidersHorizontal],
+  ['Why Relay', 'Why Relay', 'why-relay', 'What makes Relay different from generic AI chatbots.', ShieldCheck],
 ];
+
 const sessionKey = 'relay-space-v2';
+
+function hashToTab(hash: string) {
+  const cleanHash = hash.replace(/^#/, '');
+  const idx = nav.findIndex((item) => item[2] === cleanHash);
+  return idx >= 0 ? idx : 0;
+}
+
 async function request(url: string, body: object = {}, key = '') {
   const res = await fetch('/api/' + url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(key ? { Authorization: 'Bearer ' + key } : {}),
+    },
     body: JSON.stringify(body),
     cache: 'no-store',
   });
@@ -49,6 +64,15 @@ async function request(url: string, body: object = {}, key = '') {
   }
   return result;
 }
+
+function highestPriorityCase(cases: Shipment[]) {
+  const active = cases
+    .filter((v) => !finished(v))
+    .slice()
+    .sort((a, b) => priorityScore(b).score - priorityScore(a).score || b.changed - a.changed);
+  return active[0]?.id || cases[0]?.id || '';
+}
+
 export default function Home() {
   const [page, go] = useState(0),
     [data, update] = useState<Workspace | null>(null);
@@ -58,28 +82,36 @@ export default function Home() {
     [modal, open] = useState('');
   const [busy, working] = useState(false),
     [error, setError] = useState(''),
+    [toast, setToast] = useState(''),
     [generation, renew] = useState(0);
   const [reason, choose] = useState('Unreachable'),
     [lang, language] = useState('English'),
     [brand, company] = useState<string>('Wakefit');
   const serial = useRef(0),
     token = useRef(''),
-    lock = useRef(false);
+    lock = useRef(false),
+    toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 2800);
+  }, []);
+
   const call = useCallback((name: string, body: object = {}) => request(name, body, token.current), []);
   const refresh = useCallback(async () => {
     const seq = ++serial.current;
     const ws: Workspace = await call('inbox');
     if (serial.current !== seq) return;
     update(ws);
-    pick((id) =>
-      ws.cases.some((x) => x.id === id)
-        ? id
-        : ws.cases.find((v) => !finished(v))?.id || ws.cases[0]?.id || '',
-    );
+    pick((id) => (ws.cases.some((x) => x.id === id) ? id : highestPriorityCase(ws.cases)));
   }, [call]);
+
   useEffect(() => {
     let live = true;
-    if (window.location.hash === '#replay') go(2);
+    go(hashToTab(window.location.hash));
+    const onHash = () => go(hashToTab(window.location.hash));
+    window.addEventListener('hashchange', onHash);
     const init = async () => {
       const saved = localStorage.getItem(sessionKey);
       const key = saved || (await request('demo')).key;
@@ -95,9 +127,12 @@ export default function Home() {
     }, 20000);
     return () => {
       live = false;
+      window.removeEventListener('hashchange', onHash);
       clearInterval(timer);
+      if (toastTimer.current) clearTimeout(toastTimer.current);
     };
   }, [generation, refresh]);
+
   async function act(fn: () => Promise<void>) {
     if (lock.current) return;
     setError('');
@@ -114,12 +149,20 @@ export default function Home() {
       working(false);
     }
   }
+
   const s = data?.cases.find((v) => v.id === selected);
-  const close = () => open('');
+  const reviewCount =
+    data?.cases.filter((v) => v.kind !== 'replay' && (v.status === 'Review' || v.status === 'Human'))
+      .length || 0;
+  const close = () => {
+    open('');
+    setError('');
+  };
   const focus = (id: string) => {
     pick(id);
     setMobile('chat');
   };
+
   function patch(fresh: Shipment) {
     update((prev) =>
       prev ? { ...prev, cases: [fresh, ...prev.cases.filter((x) => x.id !== fresh.id)] } : prev,
@@ -130,26 +173,44 @@ export default function Home() {
     )
       setFilter('All');
   }
+
   const operator = (action: string) =>
-    act(async () => patch((await call('operator', { id: selected, action })).s));
+    act(async () => {
+      const updated = (await call('operator', { id: selected, action })).s;
+      patch(updated);
+      if (action === 'voice') showToast(`Voice call ${updated.voiceCall?.status || 'queued'}`);
+      else if (action === 'scan') showToast('Delivery scan recorded');
+      else if (action === 'toggle')
+        showToast(updated.status === 'Human' ? 'Operator took over chat' : 'Automation resumed');
+    });
+
   const refreshShipment = () =>
-    act(async () => patch((await call('tms/refresh', { id: selected })).s));
+    act(async () => {
+      patch((await call('tms/refresh', { id: selected })).s);
+      showToast('Synced live state from TMS');
+    });
+
   const connectTms = async (opts: { api_key?: string; base_url?: string; create_sandbox?: boolean }) => {
     const res = await request('tms/connect', opts);
     token.current = res.key;
     localStorage.setItem(sessionKey, res.key);
     await refresh();
+    showToast(opts.create_sandbox ? 'Sandbox tenant provisioned' : 'Connected to live TMS');
   };
+
   const syncTms = async () => {
     await call('tms/sync', { per_page: 25, max_pages: 1, limit: 20 });
     await refresh();
+    showToast('Synced open NDRs from TMS');
   };
+
   const checkPin = async (pincode: string) =>
     (await call('tms/check-pincode', { pincode })) as {
       pincode: string;
       valid: boolean;
       serviceable: boolean;
     };
+
   const exportCsv = () =>
     act(async () => {
       const res = (await call('export', {})) as { filename: string; csv: string };
@@ -160,9 +221,11 @@ export default function Home() {
       a.download = res.filename;
       a.click();
       URL.revokeObjectURL(url);
+      showToast(`Exported ${res.filename}`);
     });
+
   const reset = () => {
-    window.history.replaceState(null, '', window.location.pathname);
+    window.history.replaceState(null, '', '#inbox');
     localStorage.removeItem(sessionKey);
     serial.current++;
     token.current = '';
@@ -173,7 +236,9 @@ export default function Home() {
     go(0);
     setFilter('Active');
     renew((i) => i + 1);
+    showToast('Created fresh demo workspace');
   };
+
   const submit = async (text: string, human: boolean) => {
     let ok = false;
     await act(async () => {
@@ -188,126 +253,142 @@ export default function Home() {
     });
     return ok;
   };
+
   const save = async (rules: Rules) => {
     let ok = false;
     await act(async () => {
       const r = await call('rules', { rules });
       update((v) => (v ? { ...v, policies: r.policies } : v));
+      showToast('Brand rules saved');
       ok = true;
     });
     return ok;
   };
+
   const start = () =>
     act(async () => {
-      const { s } = await call('new', { reason, lang, brand });
-      patch(s);
+      const { s: created } = await call('new', { reason, lang, brand });
+      patch(created);
       setFilter('All');
-      focus(s.id);
+      focus(created.id);
       close();
+      showToast(`Started case ${created.awb}`);
     });
+
   const createReg = async (payload: object) => {
     await act(async () => {
       await call('regressions', { action: 'create', ...payload });
       close();
-      go(2);
+      navigate(2);
+      showToast('Anonymized regression test saved');
     });
   };
+
   const navigate = (i: number) => {
-    window.history.replaceState(null, '', i === 2 ? '#replay' : window.location.pathname);
+    const nextHash = '#' + nav[i][2];
+    if (window.location.hash !== nextHash) window.history.pushState(null, '', nextHash);
     go(i);
     setMobile('list');
     setError('');
   };
+
   const alert = error && (
     <div className="alert" role="alert">
-      <AlertCircle />
-      {error}
-      <button className="icon sm" onClick={() => setError('')} aria-label="Dismiss">
+      <AlertCircle size={17} />
+      <span>{error}</span>
+      <button type="button" className="icon sm" onClick={() => setError('')} aria-label="Dismiss">
         <X />
       </button>
     </div>
   );
-  const modeLabel =
-    data?.tmsConnected ? (data.mode === 'sandbox' ? 'TMS sandbox' : 'TMS live') : 'Demo workspace';
+
+  const modeLabel = data?.tmsConnected
+    ? data.mode === 'sandbox'
+      ? 'TMS sandbox'
+      : 'TMS live'
+    : 'Demo workspace';
+
   return (
     <>
       <header className="top">
         <div className="wrap topinner">
-          <button className="brand" aria-label="Relay home" onClick={() => navigate(0)}>
-            <img src="/favicon.svg" alt="" width={35} height={35} />
+          <button type="button" className="brand" aria-label="Relay home" onClick={() => navigate(0)}>
+            <img src="/favicon.svg" alt="" width={30} height={30} />
             Relay
+            <span className="brandTag">NDR Rescue</span>
           </button>
           <nav aria-label="Main">
-            {nav.map(([label, , Icon], i) => (
-              <button key={label} className={i === page ? 'current' : ''} onClick={() => navigate(i)}>
-                <Icon />
+            {nav.map(([label, , , , Icon], i) => (
+              <button
+                type="button"
+                key={label}
+                className={i === page ? 'current' : ''}
+                onClick={() => navigate(i)}
+              >
+                <Icon size={16} />
                 {label}
+                {i === 0 && reviewCount > 0 && <span className="navBadge">{reviewCount}</span>}
               </button>
             ))}
           </nav>
           <div className="utility">
             <button
-              className={join('sim', data?.tmsConnected && 'live')}
-              title="TMS connection & API"
+              type="button"
+              className={join('modePill', data?.tmsConnected && 'live')}
+              title="TMS connection & Evaluation API"
               onClick={() => open('info')}
             >
-              <span />
+              <span className="dot" />
               {modeLabel}
-            </button>
-            <span className="sep" />
-            <button
-              className="icon"
-              aria-label="TMS API connection"
-              title="TMS API connection"
-              onClick={() => open('info')}
-            >
-              <CodeXml />
-            </button>
-            <button
-              className="profile"
-              aria-label="Operator workspace"
-              title="Operator workspace"
-              onClick={() => open('info')}
-            >
-              OP
             </button>
           </div>
         </div>
       </header>
+
       <main className={join('wrap', mobile !== 'list' && page === 0 && 'focused')}>
         <div className="heading">
-          <h1>{nav[page][1]}</h1>
+          <div>
+            <h1>{nav[page][1]}</h1>
+            <div className="headingSub">{nav[page][3]}</div>
+          </div>
           {page === 0 && (
             <div className="actions">
               {!data?.tmsConnected ? (
-                <button className="outline" onClick={() => open('info')}>
-                  <PlugZap />
+                <button type="button" className="outline" onClick={() => open('info')}>
+                  <PlugZap size={15} />
                   Connect TMS
                 </button>
               ) : (
-                <button className="outline" disabled={busy} onClick={() => act(syncTms)}>
-                  <RefreshCw className={busy ? 'spin' : ''} />
+                <button type="button" className="outline" disabled={busy} onClick={() => act(syncTms)}>
+                  <RefreshCw size={15} className={busy ? 'spin' : ''} />
                   Sync NDRs
                 </button>
               )}
-              <button className="primary" disabled={!data} onClick={() => open('new')}>
-                <Plus />
+              <button type="button" className="primary" disabled={!data} onClick={() => open('new')}>
+                <Plus size={15} />
                 New case
               </button>
             </div>
           )}
           {page === 1 && (
-            <button className="outline" onClick={() => act(refresh)}>
-              <RefreshCw className={busy ? 'spin' : ''} />
-              Refresh
-            </button>
+            <div className="actions">
+              <button type="button" className="outline" onClick={() => act(refresh)}>
+                <RefreshCw size={15} className={busy ? 'spin' : ''} />
+                Refresh
+              </button>
+            </div>
           )}
         </div>
+
         {!modal && alert}
-        {!data ? (
+
+        {page === 4 ? (
+          <WhyRelay onGoInbox={() => navigate(0)} onGoReplay={() => navigate(2)} />
+        ) : !data ? (
           <div className="loading">
             {error ? (
               <button
+                type="button"
                 className="outline"
                 onClick={() => {
                   setError('');
@@ -359,7 +440,7 @@ export default function Home() {
         ) : page === 1 ? (
           <Analytics items={data.cases} onExport={exportCsv} />
         ) : page === 2 ? (
-          <Lab api={call} act={act} busy={busy} />
+          <Lab api={call} act={act} busy={busy} onToast={showToast} />
         ) : (
           <Settings
             data={data.policies}
@@ -369,8 +450,12 @@ export default function Home() {
           />
         )}
       </main>
+
       {modal === 'new' && (
-        <Modal title={data?.tmsConnected ? 'Create NDR in TMS sandbox' : 'New demo case'} close={close}>
+        <Modal
+          title={data?.tmsConnected ? 'Create NDR in TMS sandbox' : 'New demo case'}
+          close={close}
+        >
           {alert}
           <p>
             {data?.tmsConnected
@@ -383,17 +468,17 @@ export default function Home() {
             <Select label="Brand" value={brand} onChange={company} options={brands} />
           </div>
           <div className="btns">
-            <button className="outline" onClick={close}>
+            <button type="button" className="outline" onClick={close}>
               Cancel
             </button>
-            <button className="primary" onClick={start} disabled={busy}>
+            <button type="button" className="primary" onClick={start} disabled={busy}>
               Start conversation
             </button>
           </div>
         </Modal>
       )}
       {modal === 'regression' && s && (
-        <RegressionModal s={s} close={close} submit={createReg} busy={busy} />
+        <RegressionModal s={s} close={close} submit={createReg} busy={busy} errorAlert={alert} />
       )}
       {modal === 'info' && (
         <ApiInfo
@@ -406,6 +491,12 @@ export default function Home() {
           onSyncTms={syncTms}
           onCheckPin={checkPin}
         />
+      )}
+      {toast && (
+        <div className="toast" role="status" aria-live="polite">
+          <CheckCircle2 />
+          {toast}
+        </div>
       )}
     </>
   );
