@@ -187,12 +187,13 @@ export function extractAddress(raw: string): {
   hasAddressSignal: boolean;
 } {
   const cleaned = raw.trim();
-  const sixPin = cleaned.match(/(?:^|\D)([1-9]\d{5})(?!\d)/)?.[1];
-  const badZeroPin = cleaned.match(/(?:^|\D)(0\d{5})(?!\d)/)?.[1];
-  const explicitPinMatch = cleaned.match(
+  const pinScan = cleaned.replace(/\b(?:otp|cvv|upi pin)(?:\s+is)?[\s:=-]*\d+/gi, '[private]');
+  const sixPin = pinScan.match(/(?:^|\D)([1-9]\d{5})(?!\d)/)?.[1];
+  const badZeroPin = pinScan.match(/(?:^|\D)(0\d{5})(?!\d)/)?.[1];
+  const explicitPinMatch = pinScan.match(
     /(?:pincode|pin code|pin|பின்கோடு|पिनकोड|पिन कोड)[\s:=-]*(\d{3,8})\b/i,
   );
-  const trailingPin = cleaned.match(/(?:,\s*|\s+)(\d{4,5})\s*(?:hai|है)?\s*[.!]?$/iu)?.[1];
+  const trailingPin = pinScan.match(/(?:,\s*|\s+)(\d{4,5})\s*(?:hai|है)?\s*[.!]?$/iu)?.[1];
   const badPin =
     badZeroPin ||
     (!sixPin && explicitPinMatch && !/^[1-9]\d{5}$/.test(explicitPinMatch[1])
@@ -388,9 +389,9 @@ export function readTime(t: string, now: number, maxDaysAhead = 3) {
 export function mask(t: string) {
   return t
     .replace(/[\w.+-]+@[\w.-]+/gi, '[contact]')
-    .replace(/(?:\+?\d[\s().-]*){9,}/g, '[number]')
-    .replace(/\b(?:otp|cvv|upi pin)[\s:=]*\d+/gi, '[private]')
-    .replace(/(?:sk-|tms_|Bearer\s+)[A-Za-z0-9_-]{8,}/gi, '[secret]');
+    .replace(/(?:sk-|tms_|Bearer\s+)[A-Za-z0-9_-]{8,}/gi, '[secret]')
+    .replace(/\b(?:otp|cvv|upi pin)(?:\s+is)?[\s:=-]*\d+/gi, '[private]')
+    .replace(/\+?\d(?:[\s().-]*\d){8,}/g, '[number]');
 }
 
 // Extra strict masking specifically for third-party LLM prompts (Legal requirement M6).
