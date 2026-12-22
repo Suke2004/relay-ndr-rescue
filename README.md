@@ -66,10 +66,11 @@ docker run -p 3000:3000 -v relay-data:/data \
 - `domain/intent.ts` — Multilingual intent classifier, structured English/Hinglish/Hindi/Tamil address+landmark+PIN extractor, PII masking (`mask` & `maskForLlm`)
 - `domain/llm.ts` — Optional PII-masked LLM topic suggestion fallback (`OPENAI_API_KEY`)
 - `domain/intelligence.ts` — Recovery priority scoring, slot-failure risk hints, voice scripts, incident anonymizer
-- `app/` — React 19 + Vite operations console (Priority Inbox, Live TMS Connect, Analytics + Recovery Calculator, Replay & Regression Lab, Dynamic Brand Rules)
+- `app/` — React 19 + Vite operations console (Priority Inbox with live Guardrail Strip, Analytics with SVG donut & LLM cost benchmark, Replay & Regression Lab, full-width Brand Rules with live greeting preview, and **Why Relay** USP showcase with interactive PII/guardrail sandbox)
 
 ## Documentation
 
+- [Changelog](CHANGELOG.md)
 - [Discovery Note (M1)](docs/discovery.md)
 - [API Reference & Eval Hooks](docs/api-reference.md)
 - [Evaluation & Rubric Report (G1)](docs/evaluation.md)
