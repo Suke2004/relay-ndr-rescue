@@ -706,17 +706,20 @@ select:focus {
   height: 44px;
   flex-shrink: 0;
   padding: 0 12px;
-  gap: 14px;
+  gap: 10px;
   border-bottom: 1px solid var(--border);
+  overflow: hidden;
 }
 
-.tabs button {
+.tabs button:not(.sortBtn) {
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   height: 100%;
   position: relative;
-  gap: 5px;
+  gap: 4px;
   font-weight: 560;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .tabs .chosen {
@@ -758,19 +761,25 @@ select:focus {
   color: var(--red-fg);
 }
 
+.tabs .sortBtn,
 .sortBtn {
   margin-left: auto;
   align-self: center;
-  font-size: 0.73rem;
+  height: 26px;
+  padding: 0 9px;
+  font-size: 0.72rem;
+  line-height: 1;
+  font-weight: 560;
   color: var(--muted);
-  padding: 3px 9px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border);
   background: var(--surface-muted);
   gap: 4px;
+  white-space: nowrap;
   flex-shrink: 0;
 }
 
+.tabs .sortBtn:hover,
 .sortBtn:hover {
   border-color: var(--accent-border);
   background: var(--accent-soft);
@@ -1863,12 +1872,33 @@ tr:last-child td {
 .lab {
   display: grid;
   grid-template-columns: 290px minmax(0, 1fr) minmax(245px, 26%);
-  min-height: 460px;
+  height: calc(100dvh - 208px);
+  min-height: 490px;
+  max-height: 620px;
   overflow: hidden;
 }
 
 .lab.idle {
   grid-template-columns: 290px minmax(0, 1fr);
+}
+
+.labtrace {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.labtrace .receipt,
+.labtrace .timelineHead {
+  flex-shrink: 0;
+}
+
+.traceScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 6px;
+  scrollbar-width: thin;
 }
 
 .drilllist {
@@ -1878,6 +1908,8 @@ tr:last-child td {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .drilllist h3 {
@@ -2414,6 +2446,8 @@ summary {
   .lab,
   .lab.idle {
     grid-template-columns: 1fr;
+    height: auto;
+    max-height: none;
   }
   .drilllist {
     border-right: 0;
@@ -2422,6 +2456,9 @@ summary {
   .labtrace {
     border-left: 0;
     border-top: 1px solid var(--border);
+  }
+  .traceScroll {
+    max-height: 300px;
   }
   .labPreviewGrid,
   .sandboxGrid {

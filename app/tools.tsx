@@ -257,8 +257,13 @@ export function Lab({
                       : 'Write blocked by guardrail'}
                 </div>
               </div>
-              <h3 style={{ marginTop: 8 }}>Decision trace</h3>
-              <Timeline s={result.s} />
+              <div className="timelineHead">
+                <h3>Decision trace</h3>
+                <span className="counter">{result.s.events.length}</span>
+              </div>
+              <div className="traceScroll" aria-label="Decision trace events">
+                <Timeline s={result.s} />
+              </div>
             </aside>
           </>
         ) : (
