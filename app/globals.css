@@ -5,6 +5,24 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: 'Noto Sans Devanagari';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/noto-sans-devanagari.woff2') format('woff2');
+  unicode-range: U+0900-097F, U+1CD0-1CF4, U+1CF7-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF, U+11B00-11B0A;
+}
+
+@font-face {
+  font-family: 'Noto Sans Tamil';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/noto-sans-tamil.woff2') format('woff2');
+  unicode-range: U+0964-0965, U+0B82-0BFA, U+200C-200D, U+20B9, U+25CC;
+}
+
 :root {
   --bg: #f3f6f4;
   --surface: #ffffff;
@@ -14,8 +32,8 @@
 
   --fg: #101e18;
   --fg-secondary: #34473f;
-  --muted: #5b6d66;
-  --subtle: #788a83;
+  --muted: #4a5c55;
+  --subtle: #596b64;
 
   --border: #dde5e0;
   --border-strong: #c6d3cc;
@@ -28,8 +46,8 @@
   --green-bg: #e1f5eb;
   --green-fg: #0b5d3f;
   --amber-bg: #fef3dc;
-  --amber-fg: #8c5008;
-  --amber-border: #f5d89e;
+  --amber-fg: #7a4405;
+  --amber-border: #eab861;
   --red-bg: #fdeaea;
   --red-fg: #a12a24;
   --red-border: #f4c7c5;
@@ -79,10 +97,11 @@ ul {
 
 html {
   background: var(--bg);
+  scroll-padding-top: var(--header-h);
 }
 
 body {
-  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: 'Inter', 'Noto Sans Devanagari', 'Noto Sans Tamil', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-size: 15px;
   line-height: 1.48;
   color: var(--fg);
@@ -128,7 +147,7 @@ p {
 
 code,
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Noto Sans Devanagari', 'Noto Sans Tamil', monospace;
 }
 
 code {
@@ -271,15 +290,13 @@ time,
   font-variant-numeric: tabular-nums;
 }
 
-/* Sticky frosted navigation header */
+/* Sticky navigation header */
 .top {
   position: sticky;
   top: 0;
-  z-index: 40;
-  background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--border);
+  z-index: 50;
+  background: #ffffff;
+  border-bottom: 1px solid #dde5e0;
 }
 
 .topinner {
@@ -618,7 +635,7 @@ nav button.current:hover {
 /* Inbox 3-pane workspace — cleanly fits 1280x720 & 1440x900 without clipping composer */
 .desk {
   display: grid;
-  grid-template-columns: minmax(290px, 24.5%) minmax(0, 1fr) minmax(276px, 23.5%);
+  grid-template-columns: minmax(310px, 26%) minmax(0, 1fr) minmax(272px, 23%);
   height: calc(100dvh - 252px);
   min-height: 485px;
   max-height: 760px;
@@ -794,7 +811,7 @@ select:focus {
 
 .case {
   width: 100%;
-  padding: 12px 13px;
+  padding: 10px 13px;
   gap: 10px;
   border-bottom: 1px solid #eef2ef;
   text-align: left;
@@ -864,10 +881,40 @@ time {
 }
 
 .minor {
-  margin-top: 4px;
+  margin-top: 2px;
   font-size: 0.76rem;
   color: var(--muted);
   gap: 6px;
+}
+
+.minorMeta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.minorText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.attemptTag {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--fg-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.caseBadges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+  flex-wrap: wrap;
 }
 
 .minor > span:first-child {
@@ -1112,6 +1159,50 @@ time {
   background: var(--surface);
   border-top: 1px solid var(--border);
   padding: 10px 14px 12px;
+  flex-shrink: 0;
+}
+
+.compose.operatorMode {
+  background: #f7f4fc;
+  border: 1px solid #c8b6eb;
+}
+
+.compose.operatorMode .write {
+  border-color: #c8b6eb;
+  background: #ffffff;
+}
+
+.compose.operatorMode .write > svg {
+  color: var(--violet-fg);
+}
+
+.compose.operatorMode .write:focus-within {
+  border-color: var(--violet-fg);
+  box-shadow: 0 0 0 3px rgba(94, 58, 168, 0.14);
+}
+
+.compose.operatorMode .send {
+  background: var(--violet-fg);
+  border-color: var(--violet-fg);
+}
+
+.compose.operatorMode .send:hover:not(:disabled) {
+  background: #4b2b8a;
+  border-color: #4b2b8a;
+}
+
+.operatorModeBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 0.72rem;
+  font-weight: 650;
+  color: var(--violet-fg);
+  background: var(--violet-bg);
+  border: 1px solid #c8b6eb;
+  white-space: nowrap;
   flex-shrink: 0;
 }
 
@@ -2322,7 +2413,7 @@ summary {
   border-radius: var(--radius-sm);
   background: #10241d;
   color: #e6f5ee;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, 'Noto Sans Devanagari', 'Noto Sans Tamil', monospace;
   font-size: 0.82rem;
   line-height: 1.5;
   overflow-wrap: anywhere;

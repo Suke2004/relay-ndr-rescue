@@ -45,6 +45,8 @@ import {
   brands,
   metrics,
   pinTable,
+  pinRanges,
+  unserviceableTestPins,
   defaultPolicy,
 } from '../domain/model';
 import { greeting } from '../domain/copy';
@@ -438,7 +440,7 @@ function LanguageDonut({ items }: { items: Shipment[] }) {
         <text x={60} y={58} textAnchor="middle" fontSize={18} fontWeight={700} fill="#101e18">
           {real.length}
         </text>
-        <text x={60} y={73} textAnchor="middle" fontSize={10} fill="#5b6d66">
+        <text x={60} y={73} textAnchor="middle" fontSize={10} fill="var(--muted)">
           cases
         </text>
       </svg>
@@ -896,11 +898,20 @@ export function Settings({
         <details>
           <summary>Offline pincode fallback table (live TMS always queried first)</summary>
           <div className="pinChips">
-            {Object.entries(pinTable).map(([city, codes]) => (
-              <span className="pinChip" key={city}>
-                <b>{city}:</b> {codes.join(', ')}
-              </span>
-            ))}
+            {Object.entries(pinTable).map(([city, codes]) => {
+              const ranges = pinRanges[city];
+              const rangeLabel = ranges
+                ? ranges.map(([lo, hi]) => `${lo}–${hi}`).join(', ')
+                : codes.join(', ');
+              return (
+                <span className="pinChip" key={city}>
+                  <b>{city}:</b> {rangeLabel}
+                </span>
+              );
+            })}
+            <span className="pinChip">
+              <b>Non-serviceable test PINs:</b> {Array.from(unserviceableTestPins).join(', ')}
+            </span>
           </div>
         </details>
       </section>
@@ -1013,6 +1024,22 @@ export function RegressionModal({
   );
 }
 
+export type SmokeTestResult = {
+  status: number;
+  ok: boolean;
+  http_status?: number;
+  base_url?: string;
+  key_masked?: string;
+  key_source?: 'provided' | 'workspace';
+  ndr_count?: number;
+  total_ndrs?: number;
+  next_page?: number | null;
+  sample_awb?: string | null;
+  rate_limit?: { used: number; limit: number; windowMs: number };
+  latency_ms?: number;
+  error?: string;
+};
+
 export function ApiInfo({
   token,
   mode,
@@ -1022,6 +1049,7 @@ export function ApiInfo({
   onConnectTms,
   onSyncTms,
   onCheckPin,
+  onSmokeTestTms,
 }: {
   token: string;
   mode: string;
@@ -1031,12 +1059,14 @@ export function ApiInfo({
   onConnectTms: (opts: { api_key?: string; base_url?: string; create_sandbox?: boolean }) => Promise<void>;
   onSyncTms: () => Promise<void>;
   onCheckPin: (pincode: string) => Promise<{ pincode: string; valid: boolean; serviceable: boolean }>;
+  onSmokeTestTms: (opts: { api_key?: string; base_url?: string }) => Promise<SmokeTestResult>;
 }) {
   const [apiKey, setApiKey] = useState('');
   const [baseUrl, setBaseUrl] = useState(tmsBaseUrl || 'https://d2fx6o52qv8n2b.cloudfront.net');
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [statusOk, setStatusOk] = useState(true);
+  const [smokeResult, setSmokeResult] = useState<SmokeTestResult | null>(null);
   const [pinInput, setPinInput] = useState('560038');
   const [pinResult, setPinResult] = useState<{ text: string; ok: boolean } | null>(null);
 
@@ -1050,6 +1080,27 @@ export function ApiInfo({
     } catch (e) {
       setStatusOk(false);
       setStatusMsg(e instanceof Error ? e.message : 'Request failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runSmokeTest = async () => {
+    setBusy(true);
+    setSmokeResult(null);
+    setStatusMsg('');
+    try {
+      const res = await onSmokeTestTms({
+        api_key: apiKey.trim() || undefined,
+        base_url: baseUrl.trim() || undefined,
+      });
+      setSmokeResult(res);
+    } catch (e) {
+      setSmokeResult({
+        status: 0,
+        ok: false,
+        error: e instanceof Error ? e.message : 'Smoke test request failed.',
+      });
     } finally {
       setBusy(false);
     }
@@ -1110,6 +1161,20 @@ export function ApiInfo({
             {busy ? <LoaderCircle className="spin" size={14} /> : <PlugZap size={14} />}
             Provision sandbox tenant
           </button>
+          <button
+            type="button"
+            className="soft"
+            disabled={busy || (!apiKey.trim() && mode === 'demo')}
+            title={
+              !apiKey.trim() && mode === 'demo'
+                ? 'Enter a TMS API key or provision a sandbox tenant first'
+                : 'Fetch page 1 of GET /v1/ndr via TmsClient'
+            }
+            onClick={runSmokeTest}
+          >
+            <CheckCircle2 size={14} />
+            Run Live Sandbox Smoke Test
+          </button>
           {mode !== 'demo' && (
             <button
               type="button"
@@ -1135,6 +1200,44 @@ export function ApiInfo({
             }
           >
             {statusMsg}
+          </pre>
+        )}
+        {smokeResult && (
+          <pre
+            style={
+              smokeResult.ok
+                ? undefined
+                : {
+                    background: 'var(--red-bg)',
+                    borderColor: 'var(--red-border)',
+                    color: 'var(--red-fg)',
+                  }
+            }
+          >
+            {smokeResult.ok
+              ? [
+                  `HTTP ${smokeResult.http_status} OK · ${smokeResult.latency_ms ?? 0}ms`,
+                  `Key: ${smokeResult.key_masked || '[secret]'} (${smokeResult.key_source || 'provided'})`,
+                  `NDRs fetched (page 1): ${smokeResult.ndr_count ?? 0}${
+                    smokeResult.total_ndrs != null ? ` of ${smokeResult.total_ndrs}` : ''
+                  }${smokeResult.next_page ? ` (next_page=${smokeResult.next_page})` : ''}`,
+                  `Sample AWB: ${smokeResult.sample_awb || 'none'}`,
+                  smokeResult.rate_limit
+                    ? `Rate limiter: ${smokeResult.rate_limit.used} / ${smokeResult.rate_limit.limit} req/min`
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join('\n')
+              : [
+                  `HTTP ${smokeResult.http_status || smokeResult.status || 'ERR'} FAILED`,
+                  smokeResult.key_masked ? `Key: ${smokeResult.key_masked}` : '',
+                  `Error: ${smokeResult.error || 'Unknown TMS error'}`,
+                  smokeResult.rate_limit
+                    ? `Rate limiter: ${smokeResult.rate_limit.used} / ${smokeResult.rate_limit.limit} req/min`
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join('\n')}
           </pre>
         )}
       </div>

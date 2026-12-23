@@ -4,7 +4,7 @@ import {
   type Choice,
   log,
   say,
-  pinTable,
+  isLocalPinServiceable,
   finished,
   isoDate,
   slots,
@@ -92,10 +92,19 @@ export function takeover(s: Shipment, at: number) {
   withdraw(s, at);
   delete s.nextReminder;
   if (s.status === 'Human') {
-    s.status = 'In chat';
-    log(s, at, 'Automation resumed');
-    say(s, at, response(s, s.reason));
+    const restoreReview = s.previousStatus === 'Review';
+    delete s.previousStatus;
+    if (restoreReview) {
+      s.status = 'Review';
+      log(s, at, 'Returned to review', 'Automation remains paused until resolved');
+    } else {
+      s.status = 'In chat';
+      log(s, at, 'Automation resumed');
+      say(s, at, response(s, s.reason));
+    }
   } else {
+    if (s.status === 'Review') s.previousStatus = 'Review';
+    else delete s.previousStatus;
     s.status = 'Human';
     s.transferred = true;
     log(s, at, 'Operator took over', 'Automatic replies paused');
@@ -351,7 +360,7 @@ export function turn(s: Shipment, raw: string, policy: Policy, at: number, opts?
         return;
       }
       log(s, at, 'PIN verified', `${code} · ${verdict.source === 'tms' ? 'TMS serviceable' : s.city}`);
-    } else if (pinTable[s.city] && !pinTable[s.city].includes(code)) {
+    } else if (!isLocalPinServiceable(s.city, code)) {
       delete s.pending.pin;
       log(s, at, 'PIN check failed', 'Outside local coverage for ' + s.city);
       reply('unsupported');

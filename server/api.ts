@@ -25,6 +25,7 @@ import {
   mapTmsLanguage,
   mapTmsReason,
   type TmsNdrEvent,
+  type TmsNdrPage,
 } from './tms.ts';
 import { dispatchVoiceCall, isVoiceConfigured } from './voice.ts';
 
@@ -465,6 +466,79 @@ export async function api(request: Request, env: { DB: D1Database; ENABLE_EVAL_A
         tmsBaseUrl,
         synced,
       });
+    }
+
+    // Read-only live smoke test against GET /v1/ndr page 1 (never logs or echoes full key).
+    if (path === '/api/tms/smoke-test') {
+      const d = z
+        .object({
+          api_key: z.string().trim().optional(),
+          base_url: z.string().trim().url().optional(),
+        })
+        .parse(body);
+
+      let apiKey = d.api_key || '';
+      let keySource: 'provided' | 'workspace' = 'provided';
+      let tmsBaseUrl = (d.base_url || process.env.TMS_BASE_URL || DEFAULT_TMS_BASE_URL).replace(/\/+$/, '');
+
+      if (!apiKey) {
+        const bearer = request.headers.get('Authorization')?.replace(/^Bearer /, '') || '';
+        if (bearer && bearer.length <= 512) {
+          const wsTenant = await fingerprint(bearer);
+          const wsRow = await store.workspace(wsTenant);
+          if (wsRow?.tms_key) {
+            apiKey = wsRow.tms_key;
+            keySource = 'workspace';
+            if (!d.base_url && wsRow.tms_base_url) {
+              tmsBaseUrl = wsRow.tms_base_url.replace(/\/+$/, '');
+            }
+          }
+        }
+      }
+
+      if (!apiKey) {
+        throw new Problem(400, 'Enter a TMS API key or provision a sandbox tenant first.');
+      }
+
+      const masked = mask(apiKey);
+      const keyMasked = masked.includes('[secret]')
+        ? masked
+        : '••••' + apiKey.slice(-Math.min(4, apiKey.length));
+      const client = new TmsClient({ apiKey, baseUrl: tmsBaseUrl });
+      const startedAt = Date.now();
+      try {
+        const pageRes = await client.request<TmsNdrPage>('GET', '/v1/ndr?status=open&page=1&per_page=10');
+        const items = Array.isArray(pageRes?.data) ? pageRes.data : [];
+        return json({
+          ok: true,
+          http_status: 200,
+          base_url: tmsBaseUrl,
+          key_masked: keyMasked,
+          key_source: keySource,
+          ndr_count: items.length,
+          total_ndrs: pageRes?.total ?? items.length,
+          next_page: pageRes?.next_page ?? null,
+          sample_awb: items[0]?.awb ?? null,
+          rate_limit: client.getRateLimitStatus(),
+          latency_ms: Date.now() - startedAt,
+        });
+      } catch (err) {
+        const httpStatus = err instanceof Problem ? err.code : 502;
+        const messageText = err instanceof Error ? err.message : 'TMS request failed.';
+        return json(
+          {
+            ok: false,
+            http_status: httpStatus,
+            base_url: tmsBaseUrl,
+            key_masked: keyMasked,
+            key_source: keySource,
+            rate_limit: client.getRateLimitStatus(),
+            latency_ms: Date.now() - startedAt,
+            error: mask(messageText),
+          },
+          httpStatus,
+        );
+      }
     }
 
     if (path === '/api/demo') {

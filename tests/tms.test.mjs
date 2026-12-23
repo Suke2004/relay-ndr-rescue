@@ -387,3 +387,146 @@ test('mask() preserves trailing space, redacts secrets before phones, and extrac
   assert.equal(extractAddress('OTP - 482910 only').pin, undefined);
   assert.match(maskForLlm('My OTP is 482910 and OTP - 991122'), /\[private\].*\[private\]/);
 });
+
+test('Offline pincode coverage handles metro ranges while rejecting unserviceable test PINs', async () => {
+  const { isLocalPinServiceable } = await import('../domain/model.ts');
+  const { turn } = await import('../domain/agent.ts');
+  const at = Date.parse('2026-12-21T06:00:00Z');
+  const p = defaults().Default;
+
+  // Serviceable metro ranges
+  assert.equal(isLocalPinServiceable('Chennai', '600017'), true);
+  assert.equal(isLocalPinServiceable('Chennai', '600130'), true);
+  assert.equal(isLocalPinServiceable('Bengaluru', '560109'), true);
+  assert.equal(isLocalPinServiceable('Mumbai', '400104'), true);
+  assert.equal(isLocalPinServiceable('Delhi', '110097'), true);
+  assert.equal(isLocalPinServiceable('Delhi', '122002'), true); // Gurugram
+  assert.equal(isLocalPinServiceable('Delhi', '201301'), true); // Noida
+  assert.equal(isLocalPinServiceable('Hyderabad', '500100'), true);
+  assert.equal(isLocalPinServiceable('Pune', '411062'), true);
+  assert.equal(isLocalPinServiceable('Kolkata', '700160'), true);
+  assert.equal(isLocalPinServiceable('Ahmedabad', '382481'), true);
+
+  // Explicit non-serviceable & out-of-range checks
+  assert.equal(isLocalPinServiceable('Chennai', '600999'), false);
+  assert.equal(isLocalPinServiceable('Chennai', '999999'), false);
+  assert.equal(isLocalPinServiceable('UnknownCity', '600999'), false);
+  assert.equal(isLocalPinServiceable('Delhi', '560034'), false);
+  assert.equal(isLocalPinServiceable('Chennai', '600131'), false);
+
+  const okCase = begin({ ...origin(2), reason: 'Wrong address', city: 'Chennai', lang: 'English' }, p, at);
+  turn(okCase, 'Near T Nagar Bus Stand, Chennai 600017', p, at + 1000);
+  assert.ok(okCase.events.some((e) => e.label === 'PIN matched'));
+
+  const badCase = begin({ ...origin(2), reason: 'Wrong address', city: 'Chennai', lang: 'English' }, p, at);
+  turn(badCase, '600999', p, at + 1000);
+  assert.ok(badCase.events.some((e) => e.label === 'PIN check failed'));
+});
+
+test('POST /api/tms/smoke-test masks API keys, reports NDR & rate limit status, and surfaces real HTTP errors', async () => {
+  clearTmsCaches();
+  const { DB } = memoryDb();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const auth = init.headers?.Authorization || '';
+    if (auth.includes('tms_bad_secret_key')) {
+      return Response.json({ error: 'Invalid API key' }, { status: 401 });
+    }
+    assert.ok(String(url).includes('/v1/ndr?status=open&page=1&per_page=10'));
+    return Response.json({
+      data: [{ ndr_id: 'N1', awb: 'DLVSMOKE01', brand: 'Wakefit', reason_code: 'CUSTOMER_NOT_REACHABLE' }],
+      page: 1,
+      per_page: 10,
+      total: 4,
+      next_page: null,
+    });
+  };
+
+  try {
+    const okRes = await api(
+      new Request('https://prod.invalid/api/tms/smoke-test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ api_key: 'tms_live_secret_123456', base_url: 'https://tms.invalid' }),
+      }),
+      { DB, ENABLE_EVAL_API: 'true' },
+    );
+    assert.equal(okRes.status, 200);
+    const okJson = await okRes.json();
+    assert.equal(okJson.ok, true);
+    assert.equal(okJson.http_status, 200);
+    assert.equal(okJson.key_masked, '[secret]');
+    assert.equal(okJson.ndr_count, 1);
+    assert.equal(okJson.sample_awb, 'DLVSMOKE01');
+    assert.equal(okJson.rate_limit.limit, 28);
+    assert.ok(!JSON.stringify(okJson).includes('tms_live_secret_123456'));
+
+    const errRes = await api(
+      new Request('https://prod.invalid/api/tms/smoke-test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ api_key: 'tms_bad_secret_key', base_url: 'https://tms.invalid' }),
+      }),
+      { DB, ENABLE_EVAL_API: 'true' },
+    );
+    assert.equal(errRes.status, 401);
+    const errJson = await errRes.json();
+    assert.equal(errJson.ok, false);
+    assert.equal(errJson.http_status, 401);
+    assert.equal(errJson.key_masked, '[secret]');
+    assert.ok(!JSON.stringify(errJson).includes('tms_bad_secret_key'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Health endpoint reflects ENABLE_EVAL_API and eval route returns 404 when disabled', async () => {
+  const { DB } = memoryDb();
+  const hOn = await (await api(new Request('https://prod.invalid/api/health'), { DB, ENABLE_EVAL_API: 'true' })).json();
+  assert.equal(hOn.eval_enabled, true);
+
+  const hOff = await (await api(new Request('https://prod.invalid/api/health'), { DB, ENABLE_EVAL_API: 'false' })).json();
+  assert.equal(hOff.eval_enabled, false);
+
+  const evalOff = await api(
+    new Request('https://prod.invalid/api/eval/conversations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ awb: 'SIM1001', tms_api_key: 'sim_test' }),
+    }),
+    { DB, ENABLE_EVAL_API: 'false' },
+  );
+  assert.equal(evalOff.status, 404);
+});
+
+test('takeover restores Review status on resume without sending an automated reply, while normal chats resume to In chat', async () => {
+  const { takeover, turn } = await import('../domain/agent.ts');
+  const at = Date.parse('2026-12-21T06:00:00Z');
+  const p = defaults().Default;
+
+  // Case A: Review -> Human -> Review (no extra agent reply)
+  const reviewCase = begin({ ...origin(4), lang: 'English' }, p, at);
+  turn(reviewCase, 'Can I talk to an operator?', p, at + 1000);
+  assert.equal(reviewCase.status, 'Review');
+  const msgCountBefore = reviewCase.messages.length;
+
+  takeover(reviewCase, at + 2000);
+  assert.equal(reviewCase.status, 'Human');
+  assert.equal(reviewCase.previousStatus, 'Review');
+
+  takeover(reviewCase, at + 3000);
+  assert.equal(reviewCase.status, 'Review');
+  assert.equal(reviewCase.previousStatus, undefined);
+  assert.equal(reviewCase.messages.length, msgCountBefore);
+  assert.ok(reviewCase.events.some((e) => e.label === 'Returned to review'));
+
+  // Case B: Waiting -> Human -> In chat (sends normal follow-up)
+  const normalCase = begin({ ...origin(0), lang: 'English' }, p, at);
+  assert.equal(normalCase.status, 'Waiting');
+  takeover(normalCase, at + 2000);
+  assert.equal(normalCase.status, 'Human');
+  assert.equal(normalCase.previousStatus, undefined);
+  takeover(normalCase, at + 3000);
+  assert.equal(normalCase.status, 'In chat');
+  assert.equal(normalCase.messages.at(-1).role, 'agent');
+});

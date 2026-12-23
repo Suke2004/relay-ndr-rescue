@@ -145,6 +145,12 @@ export class TmsClient {
     windowBuckets.set(this.bucketKey, list);
   }
 
+  getRateLimitStatus(): { used: number; limit: number; windowMs: number } {
+    const now = Date.now();
+    const list = (windowBuckets.get(this.bucketKey) || []).filter((t) => now - t < 60000);
+    return { used: list.length, limit: this.maxPerMinute, windowMs: 60000 };
+  }
+
   async request<T>(
     method: 'GET' | 'POST',
     path: string,
@@ -204,7 +210,13 @@ export class TmsClient {
           }
         }
         if (!res.ok) {
-          const detail = json?.error || json?.message || json?.detail || `TMS rejected request (HTTP ${res.status})`;
+          const rawDetail = json?.error ?? json?.message ?? json?.detail;
+          const detail =
+            typeof rawDetail === 'string'
+              ? rawDetail
+              : rawDetail && typeof rawDetail === 'object'
+                ? rawDetail.message || rawDetail.detail || rawDetail.code || JSON.stringify(rawDetail)
+                : `TMS rejected request (HTTP ${res.status})`;
           throw new Problem(res.status, String(detail));
         }
         return json as T;

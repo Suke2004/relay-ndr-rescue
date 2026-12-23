@@ -67,6 +67,17 @@ export const duration = (n: number) => {
 export type Call = (path: string, value?: object) => Promise<any>;
 export type Act = (fn: () => Promise<void>) => Promise<void>;
 export const tag = (s: Shipment) => (s.delivered ? 'Delivered' : s.status);
+export const needsReview = (s: Shipment) => s.kind !== 'replay' && s.status === 'Review';
+const shortReason: Record<string, string> = {
+  Unreachable: 'Unreachable',
+  'Missing landmark': 'No landmark',
+  'Wrong address': 'Bad address',
+  'Address incomplete': 'Bad address',
+  'Not ordered': 'Not ordered',
+  Refused: 'Refused',
+  'COD issue': 'COD issue',
+  'Future delivery': 'Reschedule',
+};
 export const color = (s: Shipment) =>
   s.delivered || s.status === 'Updated'
     ? 'green'
@@ -566,15 +577,11 @@ export function Queue({
         .includes(q.trim().toLowerCase()),
   );
   const activeCount = filtered.filter((v) => !finished(v)).length;
-  const reviewCount = filtered.filter(
-    (v) => v.kind !== 'replay' && (v.status === 'Review' || v.status === 'Human'),
-  ).length;
+  const reviewCount = filtered.filter(needsReview).length;
   const tabs = ['Active', 'All', 'Review'];
   const shown = filtered
     .filter((v) =>
-      filter === 'Active'
-        ? !finished(v)
-        : filter === 'All' || v.status === 'Review' || v.status === 'Human',
+      filter === 'Active' ? !finished(v) : filter === 'All' || needsReview(v),
     )
     .slice()
     .sort((a, b) =>
@@ -663,18 +670,26 @@ export function Queue({
             <div className="caseBody">
               <div className="bar">
                 <strong>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{v.name}</span>
-                  <PriorityChip s={v} />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {v.name}
+                  </span>
                 </strong>
                 <time>
                   {dateIST(v.changed) === dateIST(Date.now()) ? timeIST(v.changed) : dateIST(v.changed)}
                 </time>
               </div>
               <div className="bar minor">
-                <span>
-                  {v.brand} · {v.reason}
-                  {v.attemptNo && v.attemptNo > 1 ? ` #${v.attemptNo}` : ''}
-                </span>
+                <div className="minorMeta">
+                  <span className="minorText">
+                    {v.brand} · {shortReason[v.reason] || v.reason}
+                  </span>
+                  {v.attemptNo && v.attemptNo > 1 && (
+                    <span className="attemptTag">#{v.attemptNo}</span>
+                  )}
+                </div>
+              </div>
+              <div className="caseBadges">
+                <PriorityChip s={v} />
                 <Chip s={v} />
               </div>
             </div>
@@ -855,19 +870,27 @@ export function Conversation({
                       : 'Change verified in ledger. Awaiting delivery scan.'}
         </div>
       ) : (
-        <div className="compose">
+        <div className={join('compose', human && 'operatorMode')}>
           <div className="suggest">
             {s.status === 'Human' ? (
-              <button
-                type="button"
-                className="soft"
-                onClick={() => {
-                  asCustomer(!customer);
-                  set('');
-                }}
-              >
-                {human ? 'Switch to customer view' : 'Switch to operator reply'}
-              </button>
+              <>
+                {human && (
+                  <span className="operatorModeBadge">
+                    <Headset size={12} />
+                    Operator reply mode
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="soft"
+                  onClick={() => {
+                    asCustomer(!customer);
+                    set('');
+                  }}
+                >
+                  {human ? 'Switch to customer view' : 'Switch to operator reply'}
+                </button>
+              </>
             ) : s.status === 'Review' ? (
               <span>Automation paused for safety. Click Take over to respond.</span>
             ) : (
@@ -881,16 +904,22 @@ export function Conversation({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              send(text);
+              void send(text);
             }}
           >
             <div className="write">
-              <UserRound size={16} />
+              {human ? <Headset size={16} /> : <UserRound size={16} />}
               <input
                 maxLength={500}
                 value={text}
                 aria-label={human ? 'Reply as operator' : 'Reply as customer'}
                 onChange={(e) => set(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    if (text.trim() && !busy) void send(text);
+                  }
+                }}
                 placeholder={
                   human
                     ? 'Reply as operator (policy-checked)…'

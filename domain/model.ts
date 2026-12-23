@@ -97,6 +97,7 @@ export type Shipment = {
   phoneHash?: string;
   lang: Language;
   status: Status;
+  previousStatus?: Status;
   source?: 'tms' | 'demo';
   created: number;
   changed: number;
@@ -175,7 +176,7 @@ export function metrics(items: Shipment[]) {
 export const pinTable: Record<string, string[]> = {
   Bengaluru: ['560001', '560034', '560038', '560066', '560103'],
   Hyderabad: ['500001', '500032', '500072', '500081'],
-  Chennai: ['600001', '600020', '600028', '600042', '600096'],
+  Chennai: ['600001', '600017', '600020', '600028', '600042', '600096'],
   Coimbatore: ['641001', '641012', '641018', '641035'],
   Mumbai: ['400001', '400012', '400013', '400021', '400050', '400053', '400076'],
   Delhi: ['110001', '110016', '110017', '110019', '110033', '110092'],
@@ -183,9 +184,42 @@ export const pinTable: Record<string, string[]> = {
   Lucknow: ['226001', '226010', '226016'],
   Patna: ['800001', '800012', '800020'],
   Kolkata: ['700001', '700019', '700091'],
+  Ahmedabad: ['380001', '380009', '380015'],
   Warangal: ['506001', '506002', '506004'],
   Jaipur: ['302001', '302017'],
 };
+export const pinRanges: Record<string, [number, number][]> = {
+  Chennai: [[600001, 600130]],
+  Bengaluru: [[560001, 560110]],
+  Mumbai: [[400001, 400104]],
+  Delhi: [
+    [110001, 110097],
+    [122001, 122052], // Gurugram
+    [201301, 201318], // Noida
+  ],
+  NCR: [
+    [110001, 110097],
+    [122001, 122052],
+    [201301, 201318],
+  ],
+  Gurugram: [[122001, 122052]],
+  Noida: [[201301, 201318]],
+  Hyderabad: [[500001, 500100]],
+  Pune: [[411001, 411062]],
+  Kolkata: [[700001, 700160]],
+  Ahmedabad: [[380001, 382481]],
+};
+export const unserviceableTestPins = new Set(['600999', '999999', '000000']);
+export function isLocalPinServiceable(city: string, pincode: string): boolean {
+  if (!/^[1-9]\d{5}$/.test(pincode) || unserviceableTestPins.has(pincode)) return false;
+  if (pinTable[city]?.includes(pincode)) return true;
+  const ranges = pinRanges[city];
+  if (ranges) {
+    const n = Number(pincode);
+    return ranges.some(([lo, hi]) => n >= lo && n <= hi);
+  }
+  return !pinTable[city];
+}
 export const timeIST = (n: number) =>
   new Date(n)
     .toLocaleTimeString('en-IN', {

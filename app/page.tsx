@@ -25,7 +25,7 @@ import {
   finished,
 } from '../domain/model';
 import { priorityScore } from '../domain/intelligence';
-import { join, Stats, Queue, Conversation, Details, Modal, Select } from './view';
+import { join, needsReview, Stats, Queue, Conversation, Details, Modal, Select } from './view';
 import { Lab, Settings, Analytics, ApiInfo, RegressionModal } from './tools';
 import { WhyRelay } from './why-relay';
 
@@ -65,8 +65,14 @@ async function request(url: string, body: object = {}, key = '') {
     body: JSON.stringify(body),
     cache: 'no-store',
   });
-  if (!res.headers.get('content-type')?.includes('application/json'))
-    throw new Error('The server did not return JSON. Please try again.');
+  if (!res.headers.get('content-type')?.includes('application/json')) {
+    const snippet = (await res.text()).replace(/\s+/g, ' ').trim().slice(0, 140);
+    throw new Error(
+      snippet
+        ? `HTTP ${res.status}: ${snippet}`
+        : `Server returned non-JSON response (HTTP ${res.status}).`,
+    );
+  }
   const result = (await res.json()) as Workspace & { error?: string; key: string; s: Shipment };
   if (!res.ok) {
     throw new ApiError(res.status, result.error || 'Please try again.');
@@ -162,7 +168,10 @@ export default function Home() {
   useEffect(() => {
     let live = true;
     go(hashToTab(window.location.hash));
-    const onHash = () => go(hashToTab(window.location.hash));
+    const onHash = () => {
+      go(hashToTab(window.location.hash));
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    };
     window.addEventListener('hashchange', onHash);
     const init = async () => {
       const saved = localStorage.getItem(sessionKey);
@@ -203,9 +212,7 @@ export default function Home() {
   }
 
   const s = data?.cases.find((v) => v.id === selected);
-  const reviewCount =
-    data?.cases.filter((v) => v.kind !== 'replay' && (v.status === 'Review' || v.status === 'Human'))
-      .length || 0;
+  const reviewCount = data?.cases.filter(needsReview).length || 0;
   const close = () => {
     open('');
     setError('');
@@ -219,11 +226,7 @@ export default function Home() {
     update((prev) =>
       prev ? { ...prev, cases: [fresh, ...prev.cases.filter((x) => x.id !== fresh.id)] } : prev,
     );
-    if (
-      finished(fresh) ||
-      (filter === 'Review' && fresh.status !== 'Review' && fresh.status !== 'Human')
-    )
-      setFilter('All');
+    if (finished(fresh) || (filter === 'Review' && !needsReview(fresh))) setFilter('All');
   }
 
   const operator = (action: string) =>
@@ -233,7 +236,13 @@ export default function Home() {
       if (action === 'voice') showToast(`Voice call ${updated.voiceCall?.status || 'queued'}`);
       else if (action === 'scan') showToast('Delivery scan recorded');
       else if (action === 'toggle')
-        showToast(updated.status === 'Human' ? 'Operator took over chat' : 'Automation resumed');
+        showToast(
+          updated.status === 'Human'
+            ? 'Operator took over chat'
+            : updated.status === 'Review'
+              ? 'Returned to Review queue'
+              : 'Automation resumed',
+        );
     });
 
   const refreshShipment = () =>
@@ -263,6 +272,29 @@ export default function Home() {
       serviceable: boolean;
     };
 
+  const smokeTestTms = async (opts: { api_key?: string; base_url?: string }) => {
+    const res = await fetch('/api/tms/smoke-test', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token.current ? { Authorization: 'Bearer ' + token.current } : {}),
+      },
+      body: JSON.stringify(opts),
+      cache: 'no-store',
+    });
+    if (!res.headers.get('content-type')?.includes('application/json')) {
+      const text = (await res.text()).slice(0, 200).trim();
+      return {
+        status: res.status,
+        ok: false,
+        http_status: res.status,
+        error: text || `Server returned non-JSON response (HTTP ${res.status}).`,
+      };
+    }
+    const payload = await res.json();
+    return { status: res.status, ...payload };
+  };
+
   const exportCsv = () =>
     act(async () => {
       const res = (await call('export', {})) as { filename: string; csv: string };
@@ -287,6 +319,7 @@ export default function Home() {
     setMobile('list');
     go(0);
     setFilter('Active');
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     renew((i) => i + 1);
     showToast('Created fresh demo workspace');
   };
@@ -342,6 +375,7 @@ export default function Home() {
     go(i);
     setMobile('list');
     setError('');
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   };
 
   const alert = error && (
@@ -542,6 +576,7 @@ export default function Home() {
           onConnectTms={connectTms}
           onSyncTms={syncTms}
           onCheckPin={checkPin}
+          onSmokeTestTms={smokeTestTms}
         />
       )}
       {toast && (

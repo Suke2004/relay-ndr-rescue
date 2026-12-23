@@ -11,7 +11,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
   render() {
     if (this.state.error) {
       return (
-        <div style={{ padding: 32, maxWidth: 520, margin: '64px auto', fontFamily: 'Inter, system-ui, sans-serif' }}>
+        <div style={{ padding: 32, maxWidth: 520, margin: '64px auto', fontFamily: "'Inter', 'Noto Sans Devanagari', 'Noto Sans Tamil', system-ui, sans-serif" }}>
           <h2 style={{ marginBottom: 8 }}>Something went wrong</h2>
           <p style={{ color: '#66726f', marginBottom: 16 }}>
             {this.state.error.message || 'An unexpected interface error occurred.'}
