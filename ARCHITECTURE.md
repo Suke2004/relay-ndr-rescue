@@ -8,15 +8,15 @@ Relay is a single-process, zero-external-DB Node.js (>= 22) application combinin
 
 ```mermaid
 flowchart LR
-  TMS["Dellivery TMS API (30 rpm, 5xx, paginated)"] -->|POST /api/webhooks/tms or GET /v1/ndr| API["server/api.ts"]
-  EVAL["Automated Eval / Customer Chat"] -->|POST /api/eval/conversations| API
+  TMS["Dellivery TMS API (30 rpm, 5xx, paginated)"] -->|"POST /api/webhooks/tms or GET /v1/ndr"| API["server/api.ts"]
+  EVAL["Automated Eval / Customer Chat"] -->|"POST /api/eval/conversations"| API
   API --> AGENT["domain/agent.ts + intent.ts + copy.ts"]
-  AGENT -.->|Unknown phrasing only, maskForLlm()| LLM["domain/llm.ts (Optional OpenAI)"]
-  AGENT -->|GET /v1/pincodes/pin| TMS_CLIENT["server/tms.ts"]
+  AGENT -.->|"Unknown phrasing only, maskForLlm()"| LLM["domain/llm.ts (Optional OpenAI)"]
+  AGENT -->|"GET /v1/pincodes/pin"| TMS_CLIENT["server/tms.ts"]
   API --> STORE["server/store.ts (SQLite WAL)"]
-  STORE -->|Idempotency-Key + read-back GET| TMS_CLIENT
+  STORE -->|"Idempotency-Key + read-back GET"| TMS_CLIENT
   TMS_CLIENT --> TMS
-  WORKER["server/reminders.mjs (15s loop)"] -->|1 reminder + voice escalation| STORE
+  WORKER["server/reminders.mjs (15s loop)"] -->|"1 reminder + voice escalation"| STORE
   WORKER --> VOICE["server/voice.ts (VOICE_WEBHOOK_URL)"]
   UI["React 19 Ops Console (app/)"] <--> API
 ```
