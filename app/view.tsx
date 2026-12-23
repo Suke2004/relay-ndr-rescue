@@ -50,7 +50,7 @@ import {
   finished,
   type Shipment,
 } from '../domain/model';
-import { priorityScore } from '../domain/intelligence';
+import { priorityScore, voiceScript } from '../domain/intelligence';
 import { suggested } from '../domain/samples';
 
 export const join = (...items: (string | undefined | false)[]) => items.filter(Boolean).join(' ');
@@ -437,9 +437,19 @@ export function Details({
           </button>
         )}
         {s.voiceCall && (
-          <div className="voiceStatus">
-            <PhoneCall size={13} />
-            Voice {s.voiceCall.status} · {s.voiceCall.id}
+          <div className="voiceStatus" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <PhoneCall size={13} />
+              <span>Voice {s.voiceCall.status} · {s.voiceCall.id}</span>
+            </div>
+            <details style={{ width: '100%' }}>
+              <summary style={{ cursor: 'pointer', fontSize: '0.72rem', opacity: 0.85 }}>
+                View localized IVR script ({s.lang})
+              </summary>
+              <p style={{ margin: '6px 0 0', fontSize: '0.74rem', lineHeight: 1.45, opacity: 0.95 }}>
+                {voiceScript(s)}
+              </p>
+            </details>
           </div>
         )}
         <button type="button" className="outline full" disabled={busy} onClick={createRegression}>

@@ -132,7 +132,7 @@ export class TmsClient {
     const list = (windowBuckets.get(this.bucketKey) || []).filter((t) => now - t < 60000);
     if (list.length >= this.maxPerMinute) {
       const oldest = list[0];
-      const waitMs = Math.min(Math.max(100, 60000 - (now - oldest) + 50), 15000);
+      const waitMs = Math.min(Math.max(100, 60000 - (now - oldest) + 50), 60500);
       this.onEvent?.('TMS rate limit wait', `${Math.ceil(waitMs / 1000)}s window`);
       await this.sleep(waitMs);
       const after = Date.now();

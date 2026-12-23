@@ -448,14 +448,7 @@ export async function api(request: Request, env: { DB: D1Database; ENABLE_EVAL_A
       // Verify key works and fetch first page of open NDRs.
       const ndrs = await client.listNdrs({ status: 'open', perPage: 20, maxPages: 1 });
       const tenant = await fingerprint(apiKey);
-      const wsToken = 'ws_' + crypto.randomUUID();
       await store.init(tenant, false, { mode, tmsKey: apiKey, tmsBaseUrl });
-      // Map the workspace bearer token to the same tenant hash via a lookup row in workspaces?
-      // Simpler & safer: return the hashed-key session OR let the client use the workspace bearer token.
-      // Store a lightweight alias in regressions? No, keep key clean: return the TMS key ONLY when freshly provisioned,
-      // and use `ws_` alias stored in `workspaces`! Actually since `fingerprint(apiKey)` is deterministic, returning apiKey
-      // to `/api/tms/connect` lets the browser hold its session token in localStorage just like any API console.
-      void wsToken;
       const rules = (await store.policies(tenant)) || defaults();
       let synced = 0;
       for (const ndr of ndrs.slice(0, 15)) {
