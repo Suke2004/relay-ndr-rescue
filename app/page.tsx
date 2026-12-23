@@ -45,6 +45,16 @@ function hashToTab(hash: string) {
   return idx >= 0 ? idx : 0;
 }
 
+class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+let pendingDemo: Promise<string> | null = null;
+
 async function request(url: string, body: object = {}, key = '') {
   const res = await fetch('/api/' + url, {
     method: 'POST',
@@ -59,10 +69,20 @@ async function request(url: string, body: object = {}, key = '') {
     throw new Error('The server did not return JSON. Please try again.');
   const result = (await res.json()) as Workspace & { error?: string; key: string; s: Shipment };
   if (!res.ok) {
-    if (res.status === 401) localStorage.removeItem(sessionKey);
-    throw new Error(result.error || 'Please try again.');
+    throw new ApiError(res.status, result.error || 'Please try again.');
   }
   return result;
+}
+
+function createDemoKey(): Promise<string> {
+  if (!pendingDemo) {
+    pendingDemo = request('demo')
+      .then((r) => r.key)
+      .finally(() => {
+        pendingDemo = null;
+      });
+  }
+  return pendingDemo;
 }
 
 function highestPriorityCase(cases: Shipment[]) {
@@ -98,7 +118,39 @@ export default function Home() {
     toastTimer.current = setTimeout(() => setToast(''), 2800);
   }, []);
 
-  const call = useCallback((name: string, body: object = {}) => request(name, body, token.current), []);
+  const call = useCallback(
+    async (name: string, body: object = {}) => {
+      const sentKey = token.current;
+      try {
+        return await request(name, body, sentKey);
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.status !== 401) throw e;
+        const wasDemo = sentKey.startsWith('sim_');
+        let freshKey = token.current;
+        if (!freshKey || freshKey === sentKey) {
+          localStorage.removeItem(sessionKey);
+          token.current = '';
+          freshKey = await createDemoKey();
+          token.current = freshKey;
+          localStorage.setItem(sessionKey, freshKey);
+        }
+        if (wasDemo || name === 'inbox') {
+          const retried = await request(name, body, freshKey);
+          if (wasDemo && freshKey !== sentKey) showToast('Workspace refreshed after server restart');
+          else if (!wasDemo) {
+            open('info');
+            showToast('TMS session reset — reconnect key or continue in demo');
+          }
+          return retried;
+        }
+        open('info');
+        throw new Error(
+          'Your TMS workspace session expired after a server restart. Please reconnect your TMS API key.',
+        );
+      }
+    },
+    [showToast],
+  );
   const refresh = useCallback(async () => {
     const seq = ++serial.current;
     const ws: Workspace = await call('inbox');
@@ -114,7 +166,7 @@ export default function Home() {
     window.addEventListener('hashchange', onHash);
     const init = async () => {
       const saved = localStorage.getItem(sessionKey);
-      const key = saved || (await request('demo')).key;
+      const key = saved || (await createDemoKey());
       if (!live) return;
       token.current = key;
       localStorage.setItem(sessionKey, key);

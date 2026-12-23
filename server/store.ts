@@ -7,7 +7,7 @@ import {
   type Shipment,
 } from '../domain/model.ts';
 import { remind, verified } from '../domain/agent.ts';
-import { seed } from '../domain/samples.ts';
+import { seedForTenant } from '../domain/samples.ts';
 import { type RegressionCase } from '../domain/intelligence.ts';
 import {
   TmsClient,
@@ -93,7 +93,7 @@ export class Store {
   ) {
     const rules = defaults();
     const mode = opts?.mode || 'demo';
-    const cases = withExamples && mode === 'demo' ? seed(rules, Date.now()) : [];
+    const cases = withExamples && mode === 'demo' ? await seedForTenant(rules, Date.now(), tenant) : [];
     const commands = [
       this.q(
         'INSERT OR IGNORE INTO workspaces(id,policies,created,mode,tms_key,tms_base_url) VALUES(?,?,?,?,?,?)',

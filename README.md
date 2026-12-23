@@ -7,7 +7,7 @@
 [![CI](https://github.com/Suke2004/relay-ndr-rescue/actions/workflows/ci.yml/badge.svg)](https://github.com/Suke2004/relay-ndr-rescue/actions)
 ![Node](https://img.shields.io/badge/Node.js-%E2%89%A522-066651)
 ![Eval Score](https://img.shields.io/badge/Pilot%20Eval-300%2F300%20(100%25)-066651)
-![Unit Tests](https://img.shields.io/badge/Tests-40%2F40%20passing-066651)
+![Unit Tests](https://img.shields.io/badge/Tests-41%2F41%20passing-066651)
 ![Inference Cost](https://img.shields.io/badge/Local%20Cost-%E2%82%B90.00%2Fturn-066651)
 
 ---
@@ -144,7 +144,7 @@ Requires **Node.js >= 22** (uses native `node:sqlite` and native TypeScript stri
 ```sh
 cp .env.example .env
 npm ci
-npm test                                    # 40/40 unit, TMS fault, idempotency, safety & adversarial tests
+npm test                                    # 41/41 unit, TMS fault, idempotency, safety & adversarial tests
 node verify-local.mjs                       # SQLite restart persistence + concurrent reminder/STOP check
 npm run evaluate -- tests/practice.jsonl    # 7/7 normalized practice suite
 npm run build                               # Production Vite bundle -> dist/
@@ -232,7 +232,7 @@ Measured against the official `sample_conversations.jsonl` (`--pilot`, 300 conve
 | **Discovery & scoping** | Synthesizing brief, kickoff transcript, and 2,000-event stats into `docs/discovery.md` | Verified all event counts, attempt splits, languages, brands, and cities directly against `ndr_events.jsonl` |
 | **Multilingual NLU & templates** | Drafting regexes, n-gram examples, Hindi/Tamil/Hinglish copy, and address/landmark extractors | Verified `300/300` on official `sample_conversations.jsonl` + adversarial paraphrase tests in `tests/tms.test.mjs` |
 | **TMS client & reliability** | Building sliding-window limiter, exponential backoff, pagination guards, and read-before-retry idempotency | Verified with fault-injection unit tests, replay drills, and live write checks against `d2fx6o52qv8n2b.cloudfront.net` |
-| **UI, docs & tests** | Accelerating React 19 Ops Console layout, SVG analytics, interactive PII sandbox, and documentation | `40/40` tests, `verify-local.mjs`, `vite build`, `tests/smoke.py`, and manual browser inspection |
+| **UI, docs & tests** | Accelerating React 19 Ops Console layout, SVG analytics, interactive PII sandbox, and documentation | `41/41` tests, `verify-local.mjs`, `vite build`, `tests/smoke.py`, and manual browser inspection |
 
 At **runtime**, Relay operates **deterministic-first with zero required external LLM calls**. Optional `domain/llm.ts` only suggests an enum topic (`reschedule | address | landmark | prepaid | rto | human | redirect | unknown`) after `maskForLlm()` redaction — it can never compose free-form promises or execute TMS writes. See [docs/ai-usage.md](docs/ai-usage.md).
 

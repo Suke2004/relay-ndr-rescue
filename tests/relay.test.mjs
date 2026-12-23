@@ -333,3 +333,46 @@ test('Quick replies never reintroduce a rejected date or overwrite the selected 
   }
   assert.deepEqual(suggested(conversation(0, 'Wednesday')), ['Morning', 'Afternoon', 'Evening']);
 });
+
+test('Demo workspaces rehydrate seamlessly across fresh DB instances with deterministic tenant-scoped IDs', async () => {
+  const simKey = 'sim_' + crypto.randomUUID();
+  const otherKey = 'sim_' + crypto.randomUUID();
+
+  // Container A creates demo workspace and gets case IDs
+  const a = fixture();
+  const inboxA = await a.post('inbox', {}, simKey);
+  assert.equal(inboxA.status, 200);
+  assert.equal(inboxA.cases.length, 18);
+  const aarav = inboxA.cases.find((c) => c.name === 'Aarav Mehta');
+  assert.ok(aarav);
+
+  // Container B (completely empty DB simulating restart / multi-instance Vercel) receives requests with same simKey
+  const b = fixture();
+  const replayB = await b.post('replay', { scenario: 'lost' }, simKey);
+  assert.equal(replayB.status, 200);
+  assert.equal(replayB.passed, true);
+
+  const inboxB = await b.post('inbox', {}, simKey);
+  assert.equal(inboxB.status, 200);
+  assert.equal(inboxB.cases.length, 18);
+  assert.equal(inboxB.cases.find((c) => c.name === 'Aarav Mehta').id, aarav.id);
+
+  // Clicking an Inbox message button with Container A's case ID works directly on Container B
+  const chatB = await b.post('chat', { id: aarav.id, text: 'Yes, confirm', version: aarav.version }, simKey);
+  assert.equal(chatB.status, 200);
+
+  // Different demo tenant gets distinct UUIDs (isolation preserved)
+  const otherInbox = await b.post('inbox', {}, otherKey);
+  assert.notEqual(otherInbox.cases.find((c) => c.name === 'Aarav Mehta').id, aarav.id);
+
+  // Eval route with a fresh sim_ key on a cold instance auto-initializes empty workspace instead of 403
+  const c = fixture();
+  const evalCold = await c.post('eval/conversations', { awb: 'SIM1001', tms_api_key: 'sim_' + crypto.randomUUID() });
+  assert.equal(evalCold.status, 200);
+  assert.ok(evalCold.conversation_id);
+
+  // Non-demo unknown key still returns 401 with reconnect guidance
+  const expiredTms = await c.post('inbox', {}, 'tms_unknown_expired_key_123');
+  assert.equal(expiredTms.status, 401);
+  assert.match(expiredTms.error, /reconnect/i);
+});

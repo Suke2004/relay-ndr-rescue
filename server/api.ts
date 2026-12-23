@@ -310,8 +310,11 @@ async function evaluation(store: Store, path: string, body: unknown) {
 
     // Explicit local smoke-test workspace token (`sim_...`)
     if (/^sim_[\da-f-]{36}$/i.test(data.tms_api_key)) {
-      const rules = await store.policies(tenant);
-      if (!rules) throw new Problem(403, 'Create a workspace first.');
+      let rules = await store.policies(tenant);
+      if (!rules) {
+        await store.init(tenant, false, { mode: 'demo' });
+        rules = (await store.policies(tenant)) || defaults();
+      }
       const fixtures = catalog().map((c, i) => ({ ...c, awb: 'SIM' + (1001 + i) }));
       const rows = await pages(async (cursor) =>
         readWithBackoff(async () => {
@@ -474,10 +477,19 @@ export async function api(request: Request, env: { DB: D1Database; ENABLE_EVAL_A
     const authKey = request.headers.get('Authorization')?.replace(/^Bearer /, '') || '';
     if (!authKey || authKey.length > 512) throw new Problem(401, 'Missing workspace authorization');
     const tenant = await fingerprint(authKey);
-    const ws = await store.workspace(tenant);
-    if (!ws) throw new Problem(401, 'Unknown workspace');
-    const policies = JSON.parse(ws.policies) as Rules;
     const isDemo = workspaceToken.safeParse(authKey).success && authKey.startsWith('sim_');
+    let ws = await store.workspace(tenant);
+    if (!ws && isDemo) {
+      await store.init(tenant, true, { mode: 'demo' });
+      ws = await store.workspace(tenant);
+    }
+    if (!ws) {
+      throw new Problem(
+        401,
+        'Workspace session expired after a server restart. Please reconnect your TMS API key or start a new demo workspace.',
+      );
+    }
+    const policies = JSON.parse(ws.policies) as Rules;
     const tmsClient =
       !isDemo && ws.tms_key
         ? new TmsClient({

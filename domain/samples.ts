@@ -56,13 +56,22 @@ export function origin(i: number): Origin {
 export function catalog() {
   return roster.map((_, i) => origin(i));
 }
-export function seed(rules: Rules, now: number) {
+async function demoCaseId(tenant: string, index: number): Promise<string> {
+  const bytes = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${tenant}:demo:${index}`)),
+  );
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes.slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+export function seed(rules: Rules, now: number, ids?: string[]) {
   return roster.map((row, i) => {
     const data = origin(i),
       rule = policyFor(rules, data.brand);
     const age = i < 9 ? (5 + i * 2) * 60000 : (2 + (i - 9) * 0.9) * 86400000;
     const at = now - age;
-    const s = begin(data, rule, at);
+    const s = begin(data, rule, at, ids?.[i]);
     const spacing = i < 9 ? 75000 : ((i % 6) + 1) * 65000;
     row[5].forEach((t, n) => turn(s, t, rule, at + spacing * (n + 1)));
     if (i === 8) takeover(s, at + spacing * 2);
@@ -76,6 +85,10 @@ export function seed(rules: Rules, now: number) {
     }
     return s;
   });
+}
+export async function seedForTenant(rules: Rules, now: number, tenant: string) {
+  const ids = await Promise.all(roster.map((_, i) => demoCaseId(tenant, i)));
+  return seed(rules, now, ids);
 }
 export function suggested(s: Shipment): string[] {
   const lang = s.lang;
